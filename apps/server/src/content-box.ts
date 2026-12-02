@@ -5,7 +5,12 @@
 // value most of the group agree on (within THRESHOLD; the consensus, the ground the looks leave alone), and a picture's content is
 // where it is farther than THRESHOLD from it. Not the median: where most looks of a block draw something (the bottom edge of a
 // progress block, each look in its own colour) the median is one of those, and every look that leaves that edge alone would count it
-// as its own; the looks drawn there disagree with each other, the ground agrees with itself. Pure: the server decodes the pictures (look-crops.ts) and this only measures them.
+// as its own; the looks drawn there disagree with each other, the ground agrees with itself. A group smaller than MIN_GROUP (a look
+// whose sample has a card ground of its own, alone or with one other) has no consensus, so each of its pictures is measured against
+// its own ground instead: the value GROUND_SHARE of its cells or more agree on (within FAINT; a flat card colour), its content the
+// cells farther than FAINT from it (a flat ground has no noise to stay above, and a hairline, a timeline's thin rail, is part of the
+// look); a picture with no such ground keeps the whole frame. Either way the same guards follow (FAINT over MAX_AREA, MAX_AREA,
+// cropAround). Pure: the server decodes the pictures (look-crops.ts) and this only measures them.
 import type { Rgba } from '@tellcut/media-node';
 import type { LookCrop } from '@tellcut/protocol';
 
@@ -14,14 +19,21 @@ export type Crop = LookCrop;
 
 /** the grid's long side, in cells: coarse enough to be quick and to average antialiasing away, fine enough for a 2 px bar */
 export const GRID = 96;
-/** how far (0–255, the largest of a cell's premultiplied R, G, B, A differences) a cell must be from the consensus to be content */
+/** how far (0–255, the largest of a cell's premultiplied R, G, B, A differences) a cell must be from the consensus to be content
+ *  (a picture measured against its own ground uses FAINT) */
 export const THRESHOLD = 24;
 /** A faint change (0–255, as THRESHOLD) still counts against cropping: a look that changes the whole frame faintly (scan lines
  *  over the picture, a slight tint) and strongly in one place only is no look of that place. One whose cells farther than this
  *  from the consensus are MAX_AREA of the frame or more is shown whole. */
 export const FAINT = 8;
-/** a group smaller than this has no consensus worth the name (two pictures: which one is the ground?) */
+/** a group smaller than this has no consensus worth the name (two pictures: which one is the ground?): each of its pictures is
+ *  measured against its own ground instead */
 export const MIN_GROUP = 3;
+/** the share of a picture's grid cells within FAINT of one value that makes that value its own ground (a flat card the look sits
+ *  on); a picture with no value so many cells agree on (a look that fills the frame, a photo, a gradient) gets no crop. It is below
+ *  1 − MAX_AREA, so the FAINT guard is the stricter test of the two; this one keeps a picture with no ground from being measured
+ *  against whichever value happened to count most. */
+export const GROUND_SHARE = 0.6;
 /** a look whose content box covers this share of the frame or more fills the frame (a backdrop, a grade): shown whole */
 export const MAX_AREA = 0.35;
 /** the box is padded by this share of its larger side, so the look keeps a little of what is around it */
@@ -69,22 +81,55 @@ function consensus(grids: Float32Array[]): Float32Array {
   return out;
 }
 
+/** every this many cells (each way) is a candidate for a picture's own ground: a flat ground holding GROUND_SHARE of the frame
+ *  has candidates in plenty, and trying every cell against every other would be nine times the work for the same answer */
+const GROUND_STRIDE = 3;
+
+/** A picture's own ground, as a grid of one value: the candidate cell value the most of its cells are within FAINT of, when that
+ *  is GROUND_SHARE of them or more (a flat card ground the look sits on); undefined otherwise (a picture with no such ground, a look
+ *  that fills the frame, a gradient). FAINT, not THRESHOLD: a cell at the look's antialiased edge is within THRESHOLD of the ground
+ *  and of some of the look too, so it outcounts the ground's own value, and every ground cell would then be a faint change from it.
+ *  A tie goes to the first candidate, so the answer depends on nothing but the picture. */
+function ownGround(g: Float32Array, gw: number, gh: number): Float32Array | undefined {
+  const cells = gw * gh;
+  let best = -1, most = 0;
+  const tried: number[] = [];
+  for (let cy = GROUND_STRIDE >> 1; cy < gh; cy += GROUND_STRIDE) for (let cx = GROUND_STRIDE >> 1; cx < gw; cx += GROUND_STRIDE) {
+    const c = (cy * gw + cx) * 4;
+    // a flat ground's cells are one value: counting it again gives the same count (most of the work, on the pictures this is for)
+    if (tried.some((t) => far(g, c, g, t) === 0)) continue;
+    tried.push(c);
+    let n = 0;
+    for (let o = 0; o < cells * 4; o += 4) if (far(g, c, g, o) <= FAINT) n++;
+    if (n > most) { best = c; most = n; }
+  }
+  if (best < 0 || most < GROUND_SHARE * cells) return undefined;
+  const out = new Float32Array(cells * 4);
+  for (let o = 0; o < out.length; o += 4) out.set(g.subarray(best, best + 4), o);
+  return out;
+}
+
 /** The content box of each picture of a group (one ground and shape, all the same pixel size), as fractions of the frame, or
- *  undefined where there is none (no difference from the consensus) or it is not worth cropping to (it, or the cells a FAINT
- *  change sets apart, covering MAX_AREA of the frame or more). A group
- *  smaller than MIN_GROUP gets none. */
+ *  undefined where there is none (no difference from the ground) or it is not worth cropping to (it, or the cells a FAINT
+ *  change sets apart, covering MAX_AREA of the frame or more). The ground is the group's consensus when it has MIN_GROUP pictures
+ *  or more; a smaller group has none worth the name (two pictures: which one is the ground?), so each of its pictures is measured
+ *  against its own flat ground (ownGround), its content the cells farther than FAINT from it (not THRESHOLD: against a flat ground
+ *  there is no other look's antialiasing or PNG noise to stay above, and a thin rail of a few levels is the look's), and one with no
+ *  such ground gets no box. */
 export function contentBoxes(pics: readonly Rgba[]): (Crop | undefined)[] {
-  if (pics.length < MIN_GROUP) return pics.map(() => undefined);
+  if (!pics.length) return [];
   const { width: W, height: H } = pics[0];
   if (pics.some((p) => p.width !== W || p.height !== H)) throw new Error('contentBoxes: the pictures of a group must be one size');
   const gw = W >= H ? GRID : Math.max(1, Math.round((GRID * W) / H)), gh = H >= W ? GRID : Math.max(1, Math.round((GRID * H) / W));
-  const grids = pics.map((p) => shrink(p, gw, gh)), cons = consensus(grids);
+  const grids = pics.map((p) => shrink(p, gw, gh)), cons = grids.length >= MIN_GROUP ? consensus(grids) : undefined;
   return grids.map((g) => {
+    const ground = cons ?? ownGround(g, gw, gh), edge = cons ? THRESHOLD : FAINT;
+    if (!ground) return undefined;
     let x0 = gw, y0 = gh, x1 = -1, y1 = -1, faint = 0;
     for (let cy = 0; cy < gh; cy++) for (let cx = 0; cx < gw; cx++) {
-      const c = (cy * gw + cx) * 4, d = far(g, c, cons, c);
+      const c = (cy * gw + cx) * 4, d = far(g, c, ground, c);
       if (d > FAINT) faint++;
-      if (d > THRESHOLD) { x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy); }
+      if (d > edge) { x0 = Math.min(x0, cx); y0 = Math.min(y0, cy); x1 = Math.max(x1, cx); y1 = Math.max(y1, cy); }
     }
     if (x1 < 0 || faint >= MAX_AREA * gw * gh) return undefined;
     const box: Crop = [x0 / gw, y0 / gh, (x1 + 1 - x0) / gw, (y1 + 1 - y0) / gh];

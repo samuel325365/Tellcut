@@ -14,8 +14,8 @@ export type Span = [number, number];
 export interface BurnedZone { x: Span; y: Span }
 
 /** how far below the top safe margin a caption may be pushed by what sits up there (a share of the frame height): a bar and a
- *  one-line header fit; more than that and the top is taken */
-export const TOP_PUSH = 0.12;
+ *  one-line header fit (a 16:9 chip header measures 0.111 under the margin, 0.121 with the gap); more than that and the top is taken */
+export const TOP_PUSH = 0.13;
 /** the air between what sits at the top and a caption pushed under it (a share of the frame height) */
 const TOP_GAP = 0.01;
 

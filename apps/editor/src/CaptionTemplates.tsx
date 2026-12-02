@@ -61,7 +61,7 @@ export function CaptionTemplates({ editor, project, item, track, defs, kind = 'c
       <ul class="cap-grid">
         {!q && tile('', film ? `Film's (${name(film)})` : 'None')}
         {/* one of mine: the tile and its ✕ side by side in one cell (a button inside a role=button would be two controls in one) */}
-        {mine.filter((m) => matches(q, undefined, m.name, m.desc, m.slug)).map((m) => {
+        {mine.filter((m) => matches(q, undefined, ...idFields(m.slug), m.name, m.desc)).map((m) => {
           const on = own === myTemplateKey(m);
           return (
             <li class="cap-mine-cell">

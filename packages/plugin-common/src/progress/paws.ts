@@ -50,16 +50,20 @@ function paw(g: CanvasRenderingContext2D, u: number) {
 }
 
 /** the row's height over a print's length: the print's width across the line (0.8), the two sides' offset and the tilt's room */
-const ROW = 1.5, OFFSET = 0.26;
+export const PAW_ROW = 1.5;
+const OFFSET = 0.26;
+
+/** a print's length in px on a W × H frame: three and a half thicknesses, but never so big that the row would leave the top lane
+ *  (at iconSize 1). On a landscape frame the lane is landscape() times its portrait share (topLane), so the prints keep their 9:16
+ *  size there and the row still stays above a header at its default place, which keeps below that same lane */
+export const pawSize = (thickness: number, iconSize: number, W: number, H: number): number =>
+  Math.min(thickness * 3.5 * (Math.min(W, H) / 1080), (topLane(W, H) * H) / PAW_ROW) * Math.max(0.1, iconSize);
 
 export const drawPaws: Draw = (ctx, p, m, cv) => {
-  const { W, H, local, dur } = ctx, k = Math.min(W, H) / 1080, n = Math.max(1, Math.round(p.dots)), stamp = String(p.runner ?? '').trim();
+  const { W, H, local, dur } = ctx, n = Math.max(1, Math.round(p.dots)), stamp = String(p.runner ?? '').trim();
   if (stamp && !m.list.length) for (let i = 0; i < n; i++) { piece(m, `paw${i}`, stamp, '🐾', (f) => ctx.media.fileUrl(f)); m.list.push(m.el[`paw${i}`]); }
-  // a print's length: three and a half thicknesses, but never so big that the row would leave the top lane (at iconSize 1). On a
-  // landscape frame the lane is landscape() times its portrait share (topLane), so the prints keep their 9:16 size there and the
-  // row still stays above a header at its default place, which keeps below that same lane
-  const ps = Math.min(p.thickness * 3.5 * k, (topLane(W, H) * H) / ROW) * Math.max(0.1, p.iconSize);
-  const { x, w, top } = band(ctx, p, ps * ROW), cy = top + (ps * ROW) / 2;
+  const ps = pawSize(p.thickness, p.iconSize, W, H);
+  const { x, w, top } = band(ctx, p, ps * PAW_ROW), cy = top + (ps * PAW_ROW) / 2;
   const st = pawStates(n, travel(p.step, p.dots, local, dur), (i) => pawSince(p.step, p.dots, i, local, dur));
   const at = (i: number) => {
     const { side, tilt } = pawPose(i), s = st[i], next = st[i + 1];

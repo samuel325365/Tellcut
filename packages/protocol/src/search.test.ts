@@ -39,8 +39,9 @@ test("idFinder: a Latin word where one of an identifier's parts starts, camelCas
   expect([has('環', 'common.圓環'), has('-dur', 'fade-dur'), has('.prog', 'common.Progress')]).toEqual([true, true, true]);
 });
 
-test("an all-lower-case compound type's buried word: not found in the id, found in its search aliases", () => {
-  for (const [key, w] of [['common.healthbar', 'bar'], ['common.ringbell', 'bell'], ['common.filmstrip', 'strip'], ['common.lockscreen', 'screen']] as const) {
+test("an all-lower-case compound type's, variant value's or template id's buried word: not found in the id, found in its search aliases", () => {
+  for (const [key, w] of [['common.healthbar', 'bar'], ['common.ringbell', 'bell'], ['common.filmstrip', 'strip'], ['common.lockscreen', 'screen'],
+    ['common.backdrop@sunburst', 'burst'], ['common.backdrop#sunburst-show', 'burst'], ['common.lens@fisheye', 'eye']] as const) {
     expect([key, idFinder(w)(key)]).toEqual([key, false]);
     expect([key, wordFinder(w)(aliasText(key).toLowerCase())]).toEqual([key, true]);
   }

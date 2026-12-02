@@ -321,6 +321,12 @@ test('a look drawn in a small part of the frame has a crop for its small picture
   expect(ring[0] + ring[2]).toBeGreaterThan(0.9);
   expect(ring[1] + ring[3]).toBeLessThan(0.3);
   expect(ring[2]).toBeLessThan(0.4);
+  // looks on a card ground of their own (one or two to a ground: no consensus) are measured against that ground: the pencil's and
+  // the timeline's rows near the top (the timeline's thin rail across the frame with them), the on-screen display's block at the right
+  for (const v of ['pencil', 'timeline']) expect(variant('common.progress', v).crop, v).toEqual([0, 0, 1, 0.5625]);
+  const osd = variant('common.progress', 'osd').crop!;
+  expect(osd[0]).toBeGreaterThan(0.4);
+  expect(osd[2]).toBeLessThan(0.5);
   // every crop is inside the frame
   for (const b of g.blocks) for (const l of [...(b.variants?.list ?? []), ...(b.templates ?? [])]) if (l.crop) {
     const [cx, cy, cw, ch] = l.crop;

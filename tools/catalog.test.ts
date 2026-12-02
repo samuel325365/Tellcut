@@ -316,6 +316,9 @@ test('search aliases: each word finds every block it is for, and a look its own 
     // a few of the English and Japanese ones, several words each matched on its own
     'split screen': ['common.grid', 'common.slant'], 'film roll': ['common.film', 'common.filmstrip'], stopwatch: ['common.countdown', 'common.story@timer'],
     ネオン: ['common.slam@neon'], highlighter: ['common.handwrite@marker'], 'breaking news': ['common.wipe#band-steep', 'common.search@results'],
+    // the buried word of an all-lower-case compound look (sunburst, postcard, fisheye), alone and as the two words written apart
+    burst: ['common.backdrop@sunburst', 'common.backdrop#sunburst-show'], card: ['common.flatlay@postcard'], 'post card': ['common.flatlay@postcard'],
+    eye: ['common.lens@fisheye'], 'fish eye': ['common.lens@fisheye'],
   };
   for (const [q, targets] of Object.entries(words)) {
     const got = listed(q), types = findBlocks(plugins, q).map((t) => t.type);

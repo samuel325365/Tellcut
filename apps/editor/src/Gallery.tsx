@@ -502,7 +502,7 @@ export function Gallery({ load, library, project, navigate = (u) => location.ass
   const list = filterGallery(g, tab, q), found = galleryFinder(g, q);
   // My blocks and the project's own are searched by the shared blocks' finder (their names, docs, looks, params; those found only
   // by a param last), so one query finds the same way in every section
-  const mineBlocks = foundIn(lib?.blocks ?? [], found, libraryBlock), mineStyles = (lib?.styles ?? []).filter((x) => matches(q, undefined, ...idFields(x.id), x.name, x.desc));
+  const mineBlocks = foundIn(lib?.blocks ?? [], found, libraryBlock), mineStyles = (lib?.styles ?? []).filter((x) => matches(q, undefined, ...idFields(x.id, x.slug), x.name, x.desc));
   const ownList = foundIn(own?.blocks ?? [], found, (b) => b);
   const to: ToProject | undefined = project && { project, name: own?.name || project.id };
   const cats = galleryCategories(g.blocks, CLIP_FX.length, library ? (lib?.blocks.length ?? 0) : undefined, own?.blocks.length ?? 0);

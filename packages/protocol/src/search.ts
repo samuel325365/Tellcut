@@ -2,8 +2,8 @@
 // docs, aliases, group names) a Latin word only where a word starts, so `ring` finds "ringing" but not "during"; in an
 // identifier (a type id, param key, enum option, variant value, template or combo id) where one of its parts starts, camelCase
 // humps included (`dur` finds `fadeDur`, `art` does not find `heart`); any other word (CJK) anywhere in both. An all-lower-case
-// compound type id (`common.healthbar`) gets its buried word as a search alias below. The gallery and the library read param
-// names too, with limits catalog does not need (paramFinder).
+// compound type id (`common.healthbar`), variant value or template id (`sunburst`) gets its buried word as a search alias
+// below. The gallery and the library read param names too, with limits catalog does not need (paramFinder).
 
 /** a query of plain Latin letters, digits and a few joiners: it is matched only where a word starts */
 const LATIN_QUERY = /^[a-z0-9 _.'-]+$/;
@@ -111,6 +111,13 @@ export const SEARCH_ALIASES: Record<string, readonly string[]> = {
   'common.photostack': ['stack'],
   'common.popcard': ['card'],
   'common.ringbell': ['bell'],
+  // the same for an all-lower-case compound variant value or template id, when neither the look's own words (its label and doc in
+  // every language) nor its block's have the buried word at a word's start; a word people also write apart (post card, fish eye) is
+  // given as those two words, which find the look one at a time and as the phrase the gallery reads
+  'common.backdrop@sunburst': ['burst'],
+  'common.backdrop#sunburst-show': ['burst'],
+  'common.flatlay@postcard': ['post card'],
+  'common.lens@fisheye': ['fish eye'],
 };
 
 /** the aliases of `id` (a key of SEARCH_ALIASES) as one string for a search to read ('' when it has none) */

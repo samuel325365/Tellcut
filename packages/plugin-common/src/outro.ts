@@ -22,6 +22,8 @@ interface Ep { box: HTMLElement; show: HTMLElement; rule: HTMLElement; win: HTML
 interface S { bg: HTMLElement; cv: HTMLCanvasElement; lines: HTMLElement[]; dots: HTMLElement[]; cta: HTMLElement; key: string; cred: HTMLElement; ckey: string; veil: HTMLElement; epi: Ep }
 
 const LINE = 221;   // one line's height in u (the original's 11.5 % of a 9:16 frame)
+/** a big line's line-height (em): its box is this times its font size high */
+const LINE_BOX = 1.3;
 
 /** the lines of the text ("\n" or a typed "\\n" breaks a line), blank ones dropped */
 export const outroLines = (text: string) => nl(text).split('\n').map((l) => l.trim()).filter(Boolean);
@@ -100,7 +102,7 @@ export const outro: ItemType<P, S> = {
       for (const el of [...s.lines, ...s.dots]) el.remove();
       s.lines = texts.map((t) => {
         const d = h('div', null, null, ctx.root);
-        cssCamel(d, { position: 'absolute', whiteSpace: 'pre', lineHeight: '1.3', fontWeight: '900', transform: 'translateX(-50%)' });
+        cssCamel(d, { position: 'absolute', whiteSpace: 'pre', lineHeight: String(LINE_BOX), fontWeight: '900', transform: 'translateX(-50%)' });
         for (const [piece, em] of emParts(t)) {
           const sp = h('span', null, null, d); sp.textContent = piece;
           if (em) cssCamel(sp, { color: p.paper, background: p.accent, padding: '0 0.14em', borderRadius: '0.09em', boxDecorationBreak: 'clone' });
@@ -112,13 +114,17 @@ export const outro: ItemType<P, S> = {
     }
     cssCamel(s.bg, { display: 'block', background: p.paper, opacity: String(prog(local, 0, 0.2) * clamp(p.cover)),
       backgroundImage: `radial-gradient(${withAlpha(p.ink, 0.08)} ${2.2 * u}px, transparent ${2.6 * u}px)`, backgroundSize: `${34 * u}px ${34 * u}px` });
-    // the lines land one a beat: big and tilted first, then settled
+    // the lines land one a beat: big and tilted first, then settled. The landing's size is the font size (the box grown about its
+    // middle), not a scale(): Chrome records a line's words once and only moves that record when its transform changes, and words
+    // recorded at one scale and shown at another are drawn a fraction of a pixel apart from words recorded where they are shown —
+    // so a moment's picture depended on the time the page drew first (draw must be a pure function of t). A new font size records
+    // them afresh, and the tilt changes only together with it.
     const room = W * (1 - 2 * theme.safe.side);
     s.lines.forEach((d, i) => {
       const q = prog(local, 0.15 + i * p.beat, 0.15 + i * p.beat + 0.22), plain = texts[i].replace(/[【】]/g, ''), big = texts[i].includes('【');
-      cssCamel(d, { display: 'block', left: `${cx}px`, top: `${L.top + i * LINE * u}px`, color: p.ink, fontFamily: `'${p.lineFont}', 'Noto Serif TC', serif`,
-        fontSize: `${fitPx(plain, (big ? 142 : 128) * u, room)}px`, opacity: String(clamp(q * 4)),
-        transform: `translateX(-50%) scale(${1 + (1 - eOut(q)) * 0.9}) rotate(${(1 - eOut(q)) * (i % 2 ? 4 : -4)}deg)` });
+      const grow = 1 + (1 - eOut(q)) * 0.9, fs = fitPx(plain, (big ? 142 : 128) * u, room);
+      cssCamel(d, { display: 'block', left: `${cx}px`, top: `${L.top + i * LINE * u - ((grow - 1) * LINE_BOX * fs) / 2}px`, color: p.ink, fontFamily: `'${p.lineFont}', 'Noto Serif TC', serif`,
+        fontSize: `${fs * grow}px`, opacity: String(clamp(q * 4)), transform: `translateX(-50%) rotate(${(1 - eOut(q)) * (i % 2 ? 4 : -4)}deg)` });
     });
     const g = canvasAt(s.cv, W, H);
     // the numbered dots join in after the lines, a dashed line between them

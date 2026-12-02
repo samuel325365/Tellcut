@@ -1,7 +1,9 @@
 // The gallery index's crops of the blocks' small pictures (content-box.ts says where a look is): each block's strip pictures
 // (variants, then templates) grouped by ground and shape, decoded and measured once per set of files, then kept by the files'
 // names and modification times, so the index (built on every request) decodes them again only when golden pictures change. The
-// first measure of every block takes a couple of seconds (about 250 pictures); it lets other requests in between blocks.
+// first measure of every block takes a few seconds (about 350 pictures); it lets other requests in between blocks. A group
+// of three or more is measured against what its pictures agree on; one of one or two (a look whose sample has a card ground of its
+// own) against each picture's own flat ground, and a picture with none is shown whole.
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { readPng, type Rgba } from '@tellcut/media-node';
@@ -21,8 +23,7 @@ const CACHE = new Map<string, { sig: string; crops: Map<string, Crop | undefined
 export async function attachCrops(blocks: readonly GalleryBlock[], dir: string): Promise<void> {
   for (const b of blocks) {
     const looks: Pic[] = [...(b.variants?.list ?? []), ...(b.templates ?? [])];
-    if (looks.length < 3) continue;
-    // a group: the looks of one ground and shape (the pixel size is checked once decoded)
+    // a group: the looks of one ground and shape (the pixel size is checked once decoded), however few
     const groups = new Map<string, Pic[]>();
     for (const l of looks) {
       if (!l.thumb || !THUMB_URL.test(l.thumb)) continue;
@@ -31,7 +32,6 @@ export async function attachCrops(blocks: readonly GalleryBlock[], dir: string):
     }
     for (const [k, list] of groups) {
       const files = [...new Set(list.map((l) => THUMB_URL.exec(l.thumb!)![1]))];
-      if (files.length < 3) continue;
       let sig: string;
       try { sig = files.map((f) => `${f}@${statSync(join(dir, f)).mtimeMs}`).join('|'); } catch { continue; }
       const key = `${dir}|${b.type}|${k}`;

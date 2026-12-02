@@ -51,8 +51,47 @@ test('a look that changes the whole frame faintly and one place strongly (scan l
   expect(contentBoxes(pics)[3]).toBeDefined();
 });
 
-test('a group of two has no consensus: no crop', () => {
-  expect(contentBoxes([paint(plain(W, H), 20, 450, 230, 6, [255, 80, 80]), plain(W, H)])).toEqual([undefined, undefined]);
+test('a group of one or two is measured against each picture\'s own flat ground', () => {
+  // a label near the top of a card of its own colour, alone: cropped about it
+  const [label] = contentBoxes([paint(plain(W, H, [231, 216, 189]), 30, 60, 200, 14, [60, 40, 30])]);
+  expect(label).toBeDefined();
+  expect(label![1]).toBe(0);                          // moved inside the frame: up to the top
+  expect(label![1] + label![3]).toBeLessThan(0.6);
+  // two looks of one ground: each about its own mark, not about the other's
+  const [bar, plainOne] = contentBoxes([paint(plain(W, H), 20, 450, 230, 6, [255, 80, 80]), plain(W, H)]);
+  expect(bar![1] + bar![3]).toBeCloseTo(1, 4);
+  expect(plainOne).toBeUndefined();                   // nothing drawn on the ground: no box
+});
+
+test('against its own ground, a hairline a few levels off the ground counts as the look', () => {
+  // a dot at the left of a 2 px rail across the frame, the rail's cells some 16 levels off the ground (under THRESHOLD): the crop
+  // takes the rail too, where the dot alone gets a small one
+  const rail = paint(paint(plain(W, H), 20, 60, 230, 2, [100, 108, 125]), 20, 55, 10, 10, [250, 220, 60]);
+  expect(contentBoxes([rail])[0]![2]).toBeGreaterThan(0.95);
+  expect(contentBoxes([paint(plain(W, H), 20, 55, 10, 10, [250, 220, 60])])[0]![2]).toBeLessThan(0.3);
+});
+
+test('a picture with no flat ground of its own gets no crop', () => {
+  // a vertical gradient: no value most cells agree on
+  const ramp = plain(W, H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) ramp.data[(y * W + x) * 4] = Math.round((y / H) * 255);
+  expect(contentBoxes([paint(ramp, 100, 100, 20, 20, [255, 255, 255])])).toEqual([undefined]);
+  // a look that covers most of the frame in its own colour, and a ground showing at its edges only: the look is no flat ground's
+  const split = paint(plain(W, H), 0, 0, W, Math.round(H * 0.5), [200, 80, 40]);
+  expect(contentBoxes([paint(split, 100, 400, 20, 20, [255, 255, 255])])).toEqual([undefined]);
+});
+
+test('a group of three or more keeps the consensus: a mark every picture shares is no one\'s content', () => {
+  // each picture has the same logo and its own mark: the logo is the ground the group agrees on
+  const logo = (p: ReturnType<typeof plain>) => paint(p, 60, 150, 20, 20, [255, 255, 255]);
+  const pics = [paint(logo(plain(W, H)), 20, 450, 230, 6, [255, 80, 80]), paint(logo(plain(W, H)), 10, 200, 40, 40, [40, 200, 180]), logo(plain(W, H))];
+  const [bar, side, none] = contentBoxes(pics);
+  expect(bar![1]).toBeGreaterThan(0.4);               // the bottom bar alone, not up to the logo
+  expect(side![1]).toBeCloseTo((220 - 0.25 * W / 2) / H, 3);   // about the mark alone: the least side, centred on it
+  expect(none).toBeUndefined();
+  // measured alone, the same picture counts the logo as content too: its crop reaches up to it
+  const [alone] = contentBoxes([pics[1]]);
+  expect(alone![1]).toBeLessThan(150 / H);
 });
 
 test('differences below the threshold (antialiasing, PNG noise) are no content', () => {
