@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { applyOps, createRegistry, parseProject } from '@tellcut/engine';
 import { prepareProject, renderStills, run, ffmpeg, probeDuration, probeHasAudio, probeSize, master, maxRateKbps } from '@tellcut/media-node';
 import { plugins } from '@tellcut/plugins';
-import { TELLCUT_ROOT, renderVideo, openPage, playerPath, projectTarget } from './render.ts';
+import { TELLCUT_ROOT, renderVideo, openPage, playerPath, projectTarget, renderLocked } from './render.ts';
 
 const dir = join(TELLCUT_ROOT, 'projects/_test');
 const target = projectTarget('_test', 'cache');
@@ -369,3 +369,60 @@ test('a film too long for a WAV mix is refused before its frames, not hours late
     rmSync(d, { recursive: true, force: true });
   }
 }, 120000);
+
+// The command line's export (npm run render, and batch:render which queues it) works on the project as it was when it started:
+// it used to read project.json again for the name, inside the prepare step and in the player, so an edit made while it ran
+// (npm run cut, the editor, an agent) reached the film. The edit lands on the first line the prepare step logs.
+async function cliProject(id: string, overlay: unknown[] = []) {
+  const d = join(TELLCUT_ROOT, 'projects', id);
+  mkdirSync(d, { recursive: true });
+  await run(['-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=30:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', join(d, 'src.mp4')]);
+  const project = {
+    version: 1,
+    meta: { name: 'Before', width: 320, height: 180, fps: 30, duration: 1, plugins: [], cut: { crf: 23, preset: 'ultrafast' },
+      mix: { master: 0.9, compressor: { threshold: -12, ratio: 3, attack: 0.01, release: 0.2 }, reverb: { seconds: 0.5, send: 0 } } },
+    sources: { s1: { path: 'src.mp4', duration: await probeDuration(join(d, 'src.mp4')), width: 320, height: 180 } }, media: {}, grids: [],
+    tracks: [{ id: 'v', kind: 'video', items: [{ id: 'c', source: 's1', in: 0.5, speed: 1, start: 0, end: 1, crop: { from: { x: 0.5, y: 0.5, zoom: 1 }, to: { x: 0.5, y: 0.5, zoom: 1 } } }] },
+      { id: 'o', kind: 'overlay', items: overlay }],
+  };
+  writeFileSync(join(d, 'project.json'), JSON.stringify(project));
+  return { d, project };
+}
+/** console.log captured; `onFirst` runs on the first line (the prepare step's first cut) */
+function captureLog(onFirst: () => void) {
+  const lines: string[] = [];
+  const spy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { if (!lines.length) onFirst(); lines.push(a.join(' ')); });
+  return { lines, restore: () => spy.mockRestore() };
+}
+const snapshotsLeft = (d: string) => [...readdirSync(d).filter((f) => f.startsWith('.export-')),
+  ...(existsSync(join(d, 'cache')) ? readdirSync(join(d, 'cache')).filter((f) => /^index-/.test(f)) : [])];
+
+test('npm run render exports the project as it was when it started: an edit made meanwhile reaches neither its name nor its length', async () => {
+  const id = `_test-cli-snap-${process.pid}`, { d, project } = await cliProject(id);
+  const log = captureLog(() => writeFileSync(join(d, 'project.json'), JSON.stringify({ ...project, meta: { ...project.meta, name: 'After', duration: 2 } })));
+  try {
+    try { await renderLocked(id, d, {}); } finally { log.restore(); }
+    const films = readdirSync(join(d, 'exports')).filter((f) => f.endsWith('.mp4'));
+    expect(films).toEqual([expect.stringMatching(/^Before-\d{8}-\d{4}\.mp4$/)]);
+    expect(await probeDuration(join(d, 'exports', films[0]))).toBeCloseTo(1, 1);
+    expect(snapshotsLeft(d)).toEqual([]);
+    expect(log.lines.at(-1)).toBe(`done → ${join(d, 'exports', films[0])}`);
+    expect(readFileSync(join(d, 'exports', films[0].replace(/\.mp4$/, '.log')), 'utf8')).toMatch(new RegExp(`^export ${id} 0–1 s\\n[\\s\\S]*^chrome \\d+\\.[\\s\\S]*^done in [\\d.]+ s$`, 'm'));
+  } finally { rmSync(d, { recursive: true, force: true }); }
+}, 180000);
+
+test('npm run render --stills draws the project as it was when it started', async () => {
+  const flash = { id: 'f', type: 'core.flash', start: 0, end: 1, params: { peak: 1, rise: 0, hold: 1, fall: 0, power: 1, color: '#ffffff' } };
+  const id = `_test-cli-stills-${process.pid}`, { d, project } = await cliProject(id, [flash]);
+  // the white flash taken out while the stills are prepared: the still must still be white
+  const log = captureLog(() => writeFileSync(join(d, 'project.json'), JSON.stringify({ ...project, tracks: [project.tracks[0], { id: 'o', kind: 'overlay', items: [] }] })));
+  try {
+    try { await renderLocked(id, d, { stills: [0.5] }); } finally { log.restore(); }
+    const png = join(d, 'output', 'stills', 't0.50.png');
+    const { stdout } = await ffmpeg(['-i', png, '-vf', 'crop=1:1:160:90,format=rgb24', '-f', 'rawvideo', '-'], { stdout: true });
+    expect([...stdout.subarray(0, 3)].every((v) => v > 230)).toBe(true);
+    expect(log.lines.at(-1)).toBe('still 0.5');
+    expect(snapshotsLeft(d)).toEqual([]);
+    expect(existsSync(join(d, 'exports'))).toBe(false);
+  } finally { rmSync(d, { recursive: true, force: true }); }
+}, 180000);

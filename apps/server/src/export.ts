@@ -1,9 +1,9 @@
 // Export jobs (spec §7): snapshot → cut clips → frame capture → mix → exports/<name>-<YYYYMMDD-HHmm>.mp4 (+ .log).
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { z } from 'zod';
 import type { FxIssue, Project, Registry } from '@tellcut/engine';
-import { exportLock, listExports, lockHolder, nextExportBase, prepareProject, refreshCredits, renderVideo, sitePath, snapshotStamp, tryExportLock } from '@tellcut/media-node';
+import { exportFilm, exportLock, listExports, lockHolder, tryExportLock } from '@tellcut/media-node';
 import { HttpError, readJson, sendJson, type Router } from './http.ts';
 import { JobError, type JobCtx, type JobQueue } from './jobs.ts';
 import { conflictError, ifMatch, type ProjectStore } from './projects.ts';
@@ -22,42 +22,14 @@ export async function runExport(o: { dir: string; id: string; project: Project; 
   try { return await exportLocked(o); } finally { release(); }
 }
 
+/** the film of the project as the POST read it (media-node exportFilm: a snapshot, its own cache index, the .log written
+ *  whatever happens), its progress shown on the job; the paths relative to the project folder for the page */
 async function exportLocked(o: { dir: string; id: string; project: Project; from?: number; to?: number; registry: Registry; ctx: JobCtx }) {
-  const { dir, project, ctx } = o;
-  const exportsDir = join(dir, 'exports');
-  mkdirSync(exportsDir, { recursive: true });
-  const base = nextExportBase(dir, project.meta.name, o.id);
-  const tag = snapshotStamp();
-  const snap = join(dir, `.export-${tag}.json`), indexRel = `cache/index-${tag}.json`;
-  const lines: string[] = [];
-  const log = (l: string) => { lines.push(l); ctx.log(l); };
-  const t0 = Date.now();
-  try {
-    log(`export ${o.id} ${o.from ?? 0}–${o.to ?? project.meta.duration} s`);
-    writeFileSync(snap, JSON.stringify(project));
-    ctx.progress(0, 'prepare');
-    await prepareProject(dir, o.registry, { project, indexFile: indexRel, signal: ctx.signal, log,
-      onProgress: (d, n) => ctx.progress(0.25 * (n ? d / n : 1), `prepare ${d}/${n}`) });
-    await renderVideo({
-      target: { project: `${sitePath(dir)}/.export-${tag}.json`, media: 'cache', index: indexRel },
-      out: `${base}.mp4`, from: o.from, to: o.to, signal: ctx.signal, log,
-      onProgress: (f, n) => ctx.progress(0.25 + 0.7 * (f / n), `frame ${f}/${n}`),
-    });
-    const seconds = +((Date.now() - t0) / 1000).toFixed(1);
-    log(`done in ${seconds} s`);
-    // the credits of what this film uses; a credits file that cannot be written must not fail the export. The async one: waiting
-    // for another process's assets lock must not stop the server answering
-    try { if (await refreshCredits(dir, { project })) log('credits → media/CREDITS.md'); } catch (e) { log(`credits not written: ${(e as Error).message}`); }
-    const rel = (p: string) => `exports/${p.slice(exportsDir.length + 1)}`;
-    return { file: rel(`${base}.mp4`), log: rel(`${base}.log`), seconds };
-  } catch (e) {
-    log(ctx.signal.aborted ? 'cancelled' : `failed: ${(e as Error)?.message ?? e}`);
-    throw e;
-  } finally {
-    writeFileSync(`${base}.log`, lines.join('\n') + '\n');
-    rmSync(snap, { force: true });
-    rmSync(join(dir, indexRel), { force: true });
-  }
+  const { ctx } = o;
+  const r = await exportFilm({ dir: o.dir, id: o.id, project: o.project, registry: o.registry, from: o.from, to: o.to,
+    signal: ctx.signal, log: (l) => ctx.log(l), onProgress: (p, m) => ctx.progress(p, m) });
+  const rel = (p: string) => `exports/${basename(p)}`;
+  return { file: rel(r.file), log: rel(r.log), seconds: r.seconds };
 }
 
 /** `registryFor`: the registry of one project (the shared plugins plus its own fx) and the fx that did not load */

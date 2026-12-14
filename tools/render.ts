@@ -1,10 +1,10 @@
 // CLI around the shared renderer in @tellcut/media-node.
 //   npx tsx tools/render.ts --project <id> [--stills 1.5,3] [--from s --to s]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseProject } from '@tellcut/engine';
-import { exportBusy, nextExportBase, openPage, playerPath, prepareProject, projectRegistry, projectTarget, refreshCredits, renderVideo, tryExportLock } from '@tellcut/media-node';
+import { exportBusy, exportFilm, openPage, playerUrl, prepareProject, projectRegistry, tryExportLock, withSnapshot } from '@tellcut/media-node';
 import { plugins } from '@tellcut/plugins';
 import { projectArgOrExit } from './project-arg.ts';
 import { secs, secsList } from '@tellcut/plugin-common/speech';
@@ -35,40 +35,39 @@ async function main() {
   try { await renderLocked(projectId, pdir, times); } finally { release(); }
 }
 
-async function renderLocked(projectId: string, pdir: string, { stills, from, to }: RenderArgs) {
-  const outDir = join(pdir, 'output');
-  // the clips the film uses are cut into cache/ first (incremental: only what changed): render alone used to play missing clips black
-  const { registry, fx } = await projectRegistry(pdir, plugins, parseProject(JSON.parse(readFileSync(join(pdir, 'project.json'), 'utf8'))));
+/** The render once the project's export lock is held (exported for tools/render.test.ts). project.json is read once, here, and
+ *  everything after works on that copy, as the editor's export does: it used to be read again for the name, by the prepare step,
+ *  by the player and for the credits, so an edit made while it ran (npm run cut, the editor, an agent) reached the film. */
+export async function renderLocked(projectId: string, pdir: string, { stills, from, to }: RenderArgs) {
+  const project = parseProject(JSON.parse(readFileSync(join(pdir, 'project.json'), 'utf8')));
+  const { registry, fx } = await projectRegistry(pdir, plugins, project);
   // an effect that does not load would be left out of the film without a word (the editor's export refuses it the same way)
   if (fx.errors.length) {
     console.error(`專案的效果載入失敗，沒有輸出：\n${fx.errors.map((e) => `  ${e.path}：${e.message}`).join('\n')}`);
     process.exitCode = 1;
     return;
   }
-  await prepareProject(pdir, registry, { log: (l) => console.log(l) });
+  const log = (l: string) => console.log(l);
   if (stills) {
-    const s = await openPage(playerPath(projectId), '__tellcut');
-    try {
-      mkdirSync(join(outDir, 'stills'), { recursive: true });
-      for (const v of stills) {
-        await s.frame(Math.round(v * s.fps));
-        writeFileSync(join(outDir, 'stills', `t${v.toFixed(2)}.png`), await s.png());
-        console.log('still', v);
-      }
-    } finally { await s.close(); }
+    // the clips the stills show are cut into cache/ first (incremental: only what changed), for a snapshot of the project
+    const outDir = join(pdir, 'output', 'stills');
+    await withSnapshot(pdir, project, async (snap) => {
+      await prepareProject(pdir, registry, { project, indexFile: snap.indexFile, log });
+      const s = await openPage(playerUrl(snap.target()), '__tellcut', { size: { w: project.meta.width, h: project.meta.height } });
+      try {
+        mkdirSync(outDir, { recursive: true });
+        for (const v of stills) {
+          await s.frame(Math.round(v * s.fps));
+          writeFileSync(join(outDir, `t${v.toFixed(2)}.png`), await s.png());
+          console.log('still', v);
+        }
+      } finally { await s.close(); }
+    });
     return;
   }
-  // the film goes where the editor's go (review3 R3-H2): exports/<name>-<time>.mp4 and its .log, listed on the page
-  const dir = pdir, name = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')).meta?.name ?? projectId;
-  const base = nextExportBase(dir, name, projectId), lines: string[] = [];
-  mkdirSync(dirname(base), { recursive: true });
-  const t0 = Date.now();
-  try {
-    const out = await renderVideo({ target: projectTarget(projectId), from, to,
-      out: `${base}.mp4`, log: (l) => { lines.push(l); console.log(l); } });
-    lines.push(`done in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-    console.log('done →', out);
-    if (await refreshCredits(dir)) console.log('credits →', join(dir, 'media', 'CREDITS.md'));
-  } finally { writeFileSync(`${base}.log`, `${lines.join('\n')}\n`); }
+  // the film goes where the editor's go (review3 R3-H2): exports/<name>-<time>.mp4 and its .log, listed on the page; the same
+  // export as the editor's (media-node exportFilm), which cuts the clips it uses into cache/ first
+  const r = await exportFilm({ dir: pdir, id: projectId, project, registry, from, to, log });
+  console.log('done →', r.file);   // the credits, when written, are already a line of the log above
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch((e) => { console.error(e); process.exit(1); });
