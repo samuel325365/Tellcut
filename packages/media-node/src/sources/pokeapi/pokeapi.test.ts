@@ -6,17 +6,22 @@ import type { SourceCtx } from '../types.ts';
 import { describe as describeSpecies, matchSpecies, pokeapi } from './index.ts';
 
 const fx = (name: string) => readFileSync(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8');
+/** PokeAPI's GraphQL since November 2026 (the old beta.pokeapi.co/graphql/v1beta answers 404) */
+const GQL = 'https://graphql.pokeapi.co/v1beta2';
 let dir: string, sent: Array<{ url: string; body?: string }>, gqlAnswer: string | null;
 const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   const u = String(url), body = typeof init?.body === 'string' ? init.body : undefined;
   sent.push({ url: u, body });
   const json = (b: string) => new Response(b, { headers: { 'content-type': 'application/json' } });
-  if (u.includes('graphql')) {
+  if (u === GQL) {
     if (gqlAnswer) return json(gqlAnswer);
-    if (body!.includes('by_pk(id: $id)')) return json(fx('gql-25'));
-    if (body!.includes('by_pk(id: 25)')) return json('{"data":{"s":{"name":"pikachu"}}}');
-    return json(fx('gql-index'));
+    // the new schema has no pokemon_v2_ prefix and refuses pokemonspecies_by_pk: one species is a list of at most one
+    if (body!.includes('s: pokemonspecies(where: {id: {_eq: $id}}, limit: 1)')) return json(fx('gql-25'));
+    if (body!.includes('s: pokemonspecies(where: {id: {_eq: 25}}, limit: 1)')) return json('{"data":{"s":[{"name":"pikachu"}]}}');
+    if (body!.includes('species: pokemonspecies(order_by: {id: asc})')) return json(fx('gql-index'));
+    return json('{"errors":[{"extensions":{"path":"$.selectionSet","code":"validation-failed"},"message":"query not recognised by the fake"}]}');
   }
+  if (u.includes('graphql')) return new Response('Not Found', { status: 404 });
   if (u.endsWith('/99999.png') || u.includes('/home/shiny/134')) return new Response('Not Found', { status: 404 });
   return new Response('PNG-bytes', { headers: { 'content-type': 'image/png' } });
 }) as typeof fetch;
@@ -25,6 +30,7 @@ const ctx = (): SourceCtx => {
   return { http, sub: () => http, options: {}, tmpDir: dir };
 };
 const gqlCalls = () => sent.filter((s) => s.url.includes('graphql')).length;
+afterEach(() => expect(sent.filter((s) => s.url.includes('graphql')).map((s) => s.url).filter((u) => u !== GQL)).toEqual([]));
 
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'poke-')); sent = []; gqlAnswer = null; });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
@@ -70,15 +76,23 @@ test('data tells a species in Traditional Chinese: types, stats with their total
     '特性：靜電、避雷針（隱藏特性）',
     '進化家族：皮丘、皮卡丘、雷丘',
     '第 1 世代；捕獲率 190',
-    '圖鑑：皮卡丘們把尾巴貼在一起交換電流，其實是在互相打招呼。',
+    '圖鑑：臉頰兩側有著小小的電力袋。遇到危險時就會放電。',
     '',
   ]);
   expect(out).toContain('pokeapi:25-home');
   expect(await pokeapi.data!('不存在的', ctx())).toBe('找不到寶可夢「不存在的」（中文、英文、日文名或編號都可以）');
+  expect(sent.find((s) => s.body?.includes('$id'))!.body).toContain('"variables":{"id":25}');
+});
+
+test('a species the GraphQL answers with an empty list is reported, never described', async () => {
+  await pokeapi.search({ text: '25', opts: {}, limit: 5 }, ctx()); // the name list, cached
+  gqlAnswer = '{"data":{"s":[]}}';
+  await expect(pokeapi.data!('皮卡丘', ctx())).rejects.toMatchObject({ kind: 'broken', message: '查不到 25 號的資料' });
+  await expect(pokeapi.check(ctx())).rejects.toMatchObject({ kind: 'broken', message: expect.stringContaining('查不到 25 號') });
 });
 
 test('a GraphQL answer with errors is never cached; a refused query hides the source only from the health check', async () => {
-  gqlAnswer = '{"errors":[{"extensions":{"path":"$.selectionSet.species","code":"validation-failed"},"message":"field \'pokemon_v2_pokemonspecies\' not found"}]}';
+  gqlAnswer = '{"errors":[{"extensions":{"path":"$.selectionSet.species","code":"validation-failed"},"message":"field \'pokemonspecies\' not found"}]}';
   // a search's refused query is about that request (http.ts reads other 4xx so): it must not hide the source until `npm run sources`
   await expect(pokeapi.search({ text: 'x', opts: {}, limit: 5 }, ctx())).rejects.toMatchObject({ kind: 'temporary', message: expect.stringContaining('not found') });
   await expect(pokeapi.check(ctx())).rejects.toMatchObject({ kind: 'broken', message: expect.stringContaining('not found') });

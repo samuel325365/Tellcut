@@ -9,7 +9,9 @@ import { gqlError, type GqlError } from '../graphql.ts';
 import { SourceError, unreadable } from '../http.ts';
 import type { AssetHit, SourceAdapter, SourceCtx } from '../types.ts';
 
-const GQL = 'https://beta.pokeapi.co/graphql/v1beta';
+/** v1beta2 since November 2026, when beta.pokeapi.co/graphql/v1beta was removed: its fields lost the pokemon_v2_ prefix and it
+ *  refuses pokemonspecies_by_pk, so one species is asked for as a list of at most one (`s[0]`) */
+const GQL = 'https://graphql.pokeapi.co/v1beta2';
 const SPRITES = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other';
 /** PokeAPI's GraphQL allows about 100 calls an hour; the answers are kept 30 days */
 const GQL_LIMITS = [{ n: 100, per: 3600 }];
@@ -31,7 +33,7 @@ async function gql<T>(ctx: SourceCtx, query: string, variables: Record<string, u
   return r.data;
 }
 
-const INDEX = `{ species: pokemon_v2_pokemonspecies(order_by: {id: asc}) { id name names: pokemon_v2_pokemonspeciesnames(where: {language_id: {_in: [${JA}, ${ZH}, ${EN}]}}) { name language_id } } }`;
+const INDEX = `{ species: pokemonspecies(order_by: {id: asc}) { id name names: pokemonspeciesnames(where: {language_id: {_in: [${JA}, ${ZH}, ${EN}]}}) { name language_id } } }`;
 async function index(ctx: SourceCtx): Promise<Species[]> {
   const d = await gql<{ species?: Species[] }>(ctx, INDEX);
   if (!Array.isArray(d.species) || !d.species.length) throw new SourceError('pokeapi', 'broken', '回應格式看不懂（沒有寶可夢清單）');
@@ -62,14 +64,14 @@ function parseId(id: string): { n: number; home: boolean; shiny: boolean } | nul
 }
 const art = (p: { n: number; home: boolean; shiny: boolean }) => `${SPRITES}/${p.home ? 'home' : 'official-artwork'}/${p.shiny ? 'shiny/' : ''}${p.n}.png`;
 
-const DETAIL = `query($id: Int!) { s: pokemon_v2_pokemonspecies_by_pk(id: $id) { id name is_legendary is_mythical capture_rate generation_id
-  names: pokemon_v2_pokemonspeciesnames(where: {language_id: {_in: [${JA}, ${ZH}, ${EN}]}}) { name genus language_id }
-  flavor: pokemon_v2_pokemonspeciesflavortexts(where: {language_id: {_eq: ${ZH}}}, order_by: {version_id: desc}, limit: 1) { flavor_text }
-  chain: pokemon_v2_evolutionchain { species: pokemon_v2_pokemonspecies(order_by: {order: asc}) { id name names: pokemon_v2_pokemonspeciesnames(where: {language_id: {_eq: ${ZH}}}) { name } } }
-  mons: pokemon_v2_pokemons(where: {is_default: {_eq: true}}) { height weight
-    types: pokemon_v2_pokemontypes { type: pokemon_v2_type { name names: pokemon_v2_typenames(where: {language_id: {_eq: ${ZH}}}) { name } } }
-    stats: pokemon_v2_pokemonstats { base_stat stat: pokemon_v2_stat { name } }
-    abilities: pokemon_v2_pokemonabilities { is_hidden ability: pokemon_v2_ability { name names: pokemon_v2_abilitynames(where: {language_id: {_eq: ${ZH}}}) { name } } } } } }`;
+const DETAIL = `query($id: Int!) { s: pokemonspecies(where: {id: {_eq: $id}}, limit: 1) { id name is_legendary is_mythical capture_rate generation_id
+  names: pokemonspeciesnames(where: {language_id: {_in: [${JA}, ${ZH}, ${EN}]}}) { name genus language_id }
+  flavor: pokemonspeciesflavortexts(where: {language_id: {_eq: ${ZH}}}, order_by: {version_id: desc}, limit: 1) { flavor_text }
+  chain: evolutionchain { species: pokemonspecies(order_by: {order: asc}) { id name names: pokemonspeciesnames(where: {language_id: {_eq: ${ZH}}}) { name } } }
+  mons: pokemons(where: {is_default: {_eq: true}}) { height weight
+    types: pokemontypes { type { name names: typenames(where: {language_id: {_eq: ${ZH}}}) { name } } }
+    stats: pokemonstats { base_stat stat { name } }
+    abilities: pokemonabilities { is_hidden ability { name names: abilitynames(where: {language_id: {_eq: ${ZH}}}) { name } } } } } }`;
 interface Detail {
   id: number; name: string; is_legendary: boolean; is_mythical: boolean; capture_rate: number; generation_id: number; names: Name[];
   flavor: Array<{ flavor_text: string }>; chain?: { species: Array<{ id: number; name: string; names: Array<{ name: string }> }> };
@@ -130,9 +132,10 @@ export const pokeapi: SourceAdapter = {
 
   // never from the cache: a GraphQL that stopped answering must show in `npm run sources`
   async check(ctx) {
-    const d = await gql<{ s?: { name?: string } }>(ctx, '{ s: pokemon_v2_pokemonspecies_by_pk(id: 25) { name } }', {}, 0, true);
-    if (!d.s?.name) throw new SourceError('pokeapi', 'broken', unreadable('查不到 25 號', 'no number 25'));
-    return { zh: `GraphQL 可連線（25 號是 ${d.s.name}）`, en: `GraphQL answers (number 25 is ${d.s.name})` };
+    const d = await gql<{ s?: Array<{ name?: string }> }>(ctx, '{ s: pokemonspecies(where: {id: {_eq: 25}}, limit: 1) { name } }', {}, 0, true);
+    const name = d.s?.[0]?.name;
+    if (!name) throw new SourceError('pokeapi', 'broken', unreadable('查不到 25 號', 'no number 25'));
+    return { zh: `GraphQL 可連線（25 號是 ${name}）`, en: `GraphQL answers (number 25 is ${name})` };
   },
 
   credit: (r) => `- Pokémon: "${r.title}" (${r.page}), ${r.license}`,
@@ -140,11 +143,11 @@ export const pokeapi: SourceAdapter = {
   async data(query, ctx) {
     const found = matchSpecies(await index(ctx), query);
     if (!found.length) return `找不到寶可夢「${query}」（中文、英文、日文名或編號都可以）`;
-    const d = await gql<{ s?: Detail | null }>(ctx, DETAIL, { id: found[0].id });
-    if (!d.s) throw new SourceError('pokeapi', 'broken', `查不到 ${found[0].id} 號的資料`);
+    const s = (await gql<{ s?: Detail[] | null }>(ctx, DETAIL, { id: found[0].id })).s?.[0];
+    if (!s) throw new SourceError('pokeapi', 'broken', `查不到 ${found[0].id} 號的資料`);
     const more = found.slice(1, 8).map(titleOf);
-    return [describe(d.s), ...(more.length ? ['', `其他符合的：${more.join('、')}`] : []), '',
-      `圖：assets get <專案> pokeapi:${d.s.id}（官方插圖）、pokeapi:${d.s.id}-home（HOME 3D 圖），後面加 -shiny 是異色`,
+    return [describe(s), ...(more.length ? ['', `其他符合的：${more.join('、')}`] : []), '',
+      `圖：assets get <專案> pokeapi:${s.id}（官方插圖）、pokeapi:${s.id}-home（HOME 3D 圖），後面加 -shiny 是異色`,
       '來源：PokeAPI（資料 BSD 授權；名稱與圖片 © Nintendo / Creatures / GAME FREAK）'].join('\n');
   },
 };
