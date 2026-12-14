@@ -13,7 +13,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { allItems, badParamTypes, PARAM_TYPES, parseProject, type Project } from '@tellcut/engine';
-import { loadProjectFx, TELLCUT_ROOT, saveProjectFile } from '@tellcut/media-node';
+import { loadProjectFx, TELLCUT_ROOT, updateProjectFile } from '@tellcut/media-node';
 import { plugins } from '@tellcut/plugins';
 import { BLOCK_CATEGORY, BLOCK_PREFIX } from '@tellcut/protocol';
 import { HANDLES_FILE, nextHandle, readHandles, similarNames, withHandle } from './handle-registry.ts';
@@ -152,18 +152,21 @@ export async function applyPromotion(o: { dir: string; commonDir: string; plan: 
   writeFileSync(indexFile, index);
   const samplesFile = join(o.commonDir, 'src', 'samples.ts'), samples = readFileSync(samplesFile, 'utf8');
   writeFileSync(samplesFile, samples.replace(/\n\];\s*$/, `\n  { name: '${pl.name}', type: '${pl.to}', at: [1] },\n];\n`));
-  const raw = JSON.parse(readFileSync(join(o.dir, 'project.json'), 'utf8')) as Project;
-  for (const t of raw.tracks) for (const it of t.items as Array<{ type?: string; params?: unknown }>) {
-    if (it.type === pl.from) it.type = pl.to;
-    if (it.params !== undefined) it.params = renamed(it.params, pl.from, pl.to);
-  }
-  if (!pl.split) {
-    raw.meta.fx = (raw.meta.fx ?? []).filter((f) => f !== pl.fxFile);
-    if (!raw.meta.fx.length) delete raw.meta.fx;
-  }
-  // the promotion is not an edit: a project untouched since its last cut stays so (npm run cut without --force), its cut.ts rewritten to match
-  const clean = existsSync(join(o.dir, 'cache', 'cut-state.json')) && !editedSinceCut(o.dir);
-  const { hash } = saveProjectFile(o.dir, raw, 'promote');
+  // read, rewritten and written under one hold of the project's lock: an editor save landing meanwhile is not written over
+  let clean = false;
+  const { hash } = updateProjectFile(o.dir, (raw: Project) => {
+    // the promotion is not an edit: a project untouched since its last cut stays so (npm run cut without --force), its cut.ts
+    // rewritten to match; judged under the lock, against the version being rewritten
+    clean = existsSync(join(o.dir, 'cache', 'cut-state.json')) && !editedSinceCut(o.dir);
+    for (const t of raw.tracks) for (const it of t.items as Array<{ type?: string; params?: unknown }>) {
+      if (it.type === pl.from) it.type = pl.to;
+      if (it.params !== undefined) it.params = renamed(it.params, pl.from, pl.to);
+    }
+    if (!pl.split) {
+      raw.meta.fx = (raw.meta.fx ?? []).filter((f) => f !== pl.fxFile);
+      if (!raw.meta.fx.length) delete raw.meta.fx;
+    }
+  }, 'promote');
   if (clean) markCutClean(o.dir, hash);
   if (pl.split) writeFileSync(fxPath, pl.split.rest);
   else rmSync(fxPath, { force: true });

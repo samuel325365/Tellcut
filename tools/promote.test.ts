@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseProject } from '@tellcut/engine';
+import { holdProjectLock } from '@tellcut/media-node';
 import { applyPromotion, describePromotion, planPromotion, rewriteCutScript } from './promote.ts';
 import { splitFx, unknownNames } from './fx-split.ts';
 import { editedSinceCut } from './cut/cut.ts';
@@ -153,6 +154,17 @@ test('a project edited since its cut stays edited; no cut.ts, nothing to rewrite
   expect(await applyPromotion({ dir, commonDir: common, plan: pl, handlesFile })).toEqual({ cutLeft: false });
   expect(editedSinceCut(dir)).toBe(true);
 });
+
+test('the project is rewritten on top of a save another process makes while the promotion waits for the project lock', async () => {
+  const pl = await plan({ type: 'fx.ring' });
+  const raw = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
+  raw.meta.name = 'renamed in the editor';
+  const h = await holdProjectLock(dir, { ms: 500, text: JSON.stringify(raw) });
+  await applyPromotion({ dir, commonDir: common, plan: pl, handlesFile });
+  await h.done;
+  const p = parseProject(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')));
+  expect([p.meta.name, p.meta.fx, p.tracks[0].items.map((i: any) => i.type)]).toEqual(['renamed in the editor', ['fx/pair.js'], ['common.ring', 'common.ring', 'fx.a']]);
+}, 30000);
 
 test("cut.ts's c.fx call goes wherever it is written; one it cannot find is reported", () => {
   const o = { from: 'fx.ring', to: 'common.ring', fxFile: 'fx/ring.js' };

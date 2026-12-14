@@ -16,7 +16,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { applyOps, magneticWarnings, OpError, parseProject, resolveTheme, resolveTimes, type FxResult, type Op, type Project } from '@tellcut/engine';
-import { analysisFiles, closeProposal, extrasFiles, latestRequest, libraryPlugin, libraryRoot, loadProjectFx, makeProposal, projectHash, projectRegistry, readProposal, readRequest, readTranscript, TELLCUT_ROOT, renderStills, importLogo, logoContrastWarning, saveProjectFile, saveProposal, tellcutUrl, type AskRequest, type Proposal } from '@tellcut/media-node';
+import { analysisFiles, closeProposal, extrasFiles, latestRequest, libraryPlugin, libraryRoot, loadProjectFx, makeProposal, projectHash, projectRegistry, readProposal, readRequest, readTranscript, TELLCUT_ROOT, renderStills, importLogo, logoContrastWarning, saveProposal, tellcutUrl, updateProjectFile, type AskRequest, type Proposal } from '@tellcut/media-node';
 import { plugins } from '@tellcut/plugins';
 import { formatCatalog, formatFind, formatLookup, formatTemplates } from './catalog.ts';
 import { handleOf } from '@tellcut/protocol';
@@ -122,14 +122,14 @@ export function decideOnDisk(dir: string, what: 'accept' | 'reject'): { outcome:
   const prop = readProposal(dir);
   if (!prop) throw new Error('沒有待處理的提議');
   if (what === 'reject') { closeProposal(dir, prop.id, 'rejected'); return { outcome: 'rejected' }; }
-  let next: Project;
-  try { next = applyOps(readProject(dir), prop.ops).project; }
+  // applied to the project as it is read under the project's lock, and written in the same hold: an editor save landing between
+  // the read and the write is not lost. An op that no longer fits throws out of it with nothing written.
+  try { updateProjectFile(dir, (raw) => applyOps(parseProject(raw), prop.ops).project, 'claude'); }
   catch (e) {
     if (!(e instanceof OpError)) throw e;
     closeProposal(dir, prop.id, 'stale', e.message);
     return { outcome: 'stale', reason: e.message };
   }
-  saveProjectFile(dir, next, 'claude');
   closeProposal(dir, prop.id, 'accepted');
   return { outcome: 'accepted' };
 }

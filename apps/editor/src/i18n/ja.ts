@@ -727,6 +727,7 @@ export const ja: Record<Key, string> = {
   'err.chat.exited': 'claude が終了しました（終了コード {detail}）',
   'err.chat.empty': 'メッセージが空です',
   'err.project.conflict': 'プロジェクトが別の場所（別のタブか Agent）で変更されました',
+  'err.project.busy': '別のプログラムがプロジェクトを書き込み中です。少ししてからもう一度保存します',
   'err.fs.notAbsolute': 'フルパスを入力してください（例：D:\\旅行\\京都）',
   'err.import.notMedia': '動画・写真・音声ではありません',
   'err.import.notFound': '見つかりません',

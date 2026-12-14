@@ -121,3 +121,21 @@ test('writeScore puts the wav and its info in the project and registers the musi
     expect(() => writeScore(join(dir, 'none'), { style: 'lofi', length: 8 })).toThrow('project.json');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('writeScore registers the music on top of a save another process makes while it waits for the project lock', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { writeScore } = await import('./write.ts');
+  const { holdProjectLock } = await import('../test-media.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'score-'));
+  const MIX = { master: 0.9, compressor: { threshold: -14, ratio: 3, attack: 0.01, release: 0.2 }, reverb: { seconds: 1, send: 0 } };
+  const p = { version: 1, meta: { name: 't', width: 100, height: 100, fps: 30, duration: 4, plugins: [], mix: MIX }, sources: {}, media: {}, grids: [], tracks: [] };
+  writeFileSync(join(dir, 'project.json'), JSON.stringify(p));
+  // the editor saves a rename while the score is being made (its save holds the lock a moment longer here)
+  const h = await holdProjectLock(dir, { ms: 1500, text: JSON.stringify({ ...p, meta: { ...p.meta, name: 'renamed' } }) });
+  writeScore(dir, { style: 'lofi', length: 2, name: 'chill' });
+  await h.done;
+  const now = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
+  expect([now.meta.name, now.media['score-chill']?.path]).toEqual(['renamed', 'media/score-chill.wav']);
+}, 30000);

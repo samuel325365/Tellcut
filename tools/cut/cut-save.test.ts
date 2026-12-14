@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveTimes, runOps, settle } from '@tellcut/engine';
+import { holdProjectLock } from '@tellcut/media-node';
 import { Cut, editedSinceCut } from './cut.ts';
 import { base, inv, fresh, items } from './cut-test-kit.ts';
 
@@ -59,6 +60,19 @@ test('save: an edit saved while the cut ran (transcribing, scoring) is not writt
   const again = await Cut.open(dir);   // unchanged since open: no complaint
   await again.save();
 });
+
+test('save: an edit another process saves while the cut is writing (it holds the project lock) is not written over either', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cut-'));
+  writeFileSync(join(dir, 'project.json'), JSON.stringify(base()));
+  const c = await Cut.open(dir);
+  const edited = JSON.stringify({ ...base(), meta: { ...base().meta, name: 'edited in the editor' } });
+  // the save lands after the cut's last look at the file and before its write: it is checked again under the lock
+  const h = await holdProjectLock(dir, { ms: 800, text: edited });
+  await expect(c.save()).rejects.toThrow(/--force/);
+  await h.done;
+  expect(readFileSync(join(dir, 'project.json'), 'utf8')).toBe(edited);
+  expect(existsSync(join(dir, 'cache', 'cut-state.json'))).toBe(false);
+}, 30000);
 
 test('a first cut has a magnetic main track and music that ends with the film', async () => {
   const c = fresh();

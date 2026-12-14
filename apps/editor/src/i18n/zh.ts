@@ -727,6 +727,7 @@ export const zh = {
   'err.chat.exited': 'claude 結束（代碼 {detail}）',
   'err.chat.empty': '訊息是空的',
   'err.project.conflict': '專案在別的地方被改過（另一個分頁或 Agent）',
+  'err.project.busy': '專案正被另一個程式寫入，稍後會再存一次',
   'err.fs.notAbsolute': '請給完整路徑（例如 D:\\旅遊\\京都）',
   'err.import.notMedia': '不是影片、照片或聲音',
   'err.import.notFound': '找不到',

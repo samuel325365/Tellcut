@@ -1,7 +1,7 @@
 // A generated score as a project's music (toolkit phase 3): projects/<id>/media/score-<name>.wav + .json, registered in project.json `media`.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { saveProjectFile } from '../projectfile.ts';
+import { updateProjectFile } from '../projectfile.ts';
 import { encodeWav16, generateScore, type ScoreInfo, type ScoreOptions } from './render.ts';
 
 export interface WrittenScore { mediaId: string; wav: string; /** path relative to the project */ rel: string; info: ScoreInfo }
@@ -21,9 +21,8 @@ export function scoreFiles(dir: string, o: ScoreOptions & { name?: string }): Wr
 export function writeScore(dir: string, o: ScoreOptions & { name?: string }): WrittenScore {
   const file = join(dir, 'project.json');
   if (!existsSync(file)) throw new Error(`${dir} 裡沒有 project.json`);
-  const r = scoreFiles(dir, o);
-  const project = JSON.parse(readFileSync(file, 'utf8')) as { media: Record<string, { path: string; duration?: number }> };
-  project.media[r.mediaId] = { path: r.rel, duration: r.info.duration };
-  saveProjectFile(dir, project, 'score');
+  const r = scoreFiles(dir, o);   // the slow part, before the project's lock is taken
+  // read, registered and written under one hold of the lock: an editor save meanwhile is not written over
+  updateProjectFile(dir, (project: { media: Record<string, { path: string; duration?: number }> }) => { project.media[r.mediaId] = { path: r.rel, duration: r.info.duration }; }, 'score');
   return r;
 }

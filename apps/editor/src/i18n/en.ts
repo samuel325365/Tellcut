@@ -727,6 +727,7 @@ export const en: Record<Key, string> = {
   'err.chat.exited': 'claude ended (exit code {detail})',
   'err.chat.empty': 'The message is empty',
   'err.project.conflict': 'The project was changed elsewhere (another tab or the Agent)',
+  'err.project.busy': 'Another program is writing the project; trying again shortly',
   'err.fs.notAbsolute': 'Give a full path (for example D:\\Travel\\Kyoto)',
   'err.import.notMedia': 'not a video, photo or sound',
   'err.import.notFound': 'not found',

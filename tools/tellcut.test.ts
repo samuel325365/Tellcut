@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseProject } from '@tellcut/engine';
-import { readProposal } from '@tellcut/media-node';
+import { holdProjectLock, readProposal } from '@tellcut/media-node';
 import { fixture } from '@tellcut/engine/test-fixture';
 import { decideOnDisk, proposeOnDisk, showProject } from './tellcut.ts';
 import { saveRequest, projectHash as hashOf } from '@tellcut/media-node';
@@ -42,7 +42,20 @@ test('a proposal made stale by a later edit is closed as stale and the project i
   const r = decideOnDisk(d, 'accept');
   expect(r).toMatchObject({ outcome: 'stale', reason: expect.stringContaining('c1') });
   expect(read(d).tracks[1].items).toHaveLength(1);
+  expect(readProposal(d)).toBeNull();
+  // nothing written: no version kept in .history (only the proposals folder is there), no lock left
+  expect([readdirSync(join(d, '.history')).filter((f) => f.endsWith('.json')), existsSync(join(d, 'cache', 'project.lock'))]).toEqual([[], false]);
 });
+
+test('accepting on disk waits for another process holding the project lock and applies the proposal to the version it saved', async () => {
+  const d = proj();
+  proposeOnDisk(d, '剪短', [{ op: 'trimEnd', id: 'c1', dt: -1 }]);
+  const p = read(d); p.meta.name = 'renamed in the editor';
+  const h = await holdProjectLock(d, { ms: 500, text: JSON.stringify(p) });
+  expect(decideOnDisk(d, 'accept')).toEqual({ outcome: 'accepted' });
+  await h.done;
+  expect([read(d).meta.name, read(d).tracks[1].items[0].end]).toEqual(['renamed in the editor', 3]);
+}, 30000);
 
 test('rejecting on disk just closes the proposal', () => {
   const d = proj();

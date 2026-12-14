@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { addItem, allItems, applyTemplate, clipAt as mainClipAt, comboEnd, comboSpan, createRegistry, ENDING_SLACK, expandCombo, OLD_BLOCKS, deleteItems, magneticGaps, parseProject, r6, resolveTheme, resolveTimes, SOUND_FILE, split, TRANSITION_CENTRE_TYPES, TRANSITION_DIR_TYPES, TRANSITION_TYPES, trimEnd, trimStart, type Crop, type Project, type ThemeInput, type TransitionType, type VideoItem } from '@tellcut/engine';
-import { loadAllStyles, timecode1, parseNarration, phraseParts, probeDurationSync, projectRegistry, STYLES, voiceFiles, wavDuration, writeProjectFile, type FacesProvider, type VoiceInfo } from '@tellcut/media-node';
+import { loadAllStyles, timecode1, parseNarration, phraseParts, probeDurationSync, ProjectConflict, projectRegistry, STYLES, voiceFiles, wavDuration, writeProjectFile, type FacesProvider, type VoiceInfo } from '@tellcut/media-node';
 import { plugins } from '@tellcut/plugins';
 import { lineColorKey, PANEL_RADIUS, panelFrame, templateOf, titleTemplateOf, topRoom, withTemplate } from '@tellcut/plugin-common';
 import { handleOf, idOfHandle, normalizeHandle } from '@tellcut/protocol';
@@ -1102,10 +1102,17 @@ export class Cut {
     const old = allItems(this.p).map((x) => (x.item as { type?: string }).type ?? '').filter((type) => OLD_BLOCKS[type]);
     for (const type of new Set(old)) this.notes.push(`${type} 是舊積木（只為了讓舊專案打得開）：這支片有 ${old.filter((x) => x === type).length} 個，請改用 ${OLD_BLOCKS[type]}`);
     const p = parseProject(this.p);
-    // a cut runs for minutes (transcribing, faces, score): an edit the editor saved meanwhile is not the script's to overwrite
-    if (this.opened && !this.opened.force && fileHash(this.dir) !== this.opened.hash)
-      throw new EditedDuringCut('初剪執行期間這個專案被編輯過（編輯器存檔或其他工具），沒有寫入，那些修改都還在。確定要覆蓋請加上 --force 重跑');
-    markCutClean(this.dir, writeProjectFile(this.dir, p, 'cut'));
+    // a cut runs for minutes (transcribing, faces, score): an edit the editor saved meanwhile is not the script's to overwrite. The
+    // version open() read is checked by the writer under the project's lock (checked here first, a save could still land between
+    // the check and the write); --force writes over whatever is there
+    const base = this.opened && !this.opened.force ? this.opened.hash ?? undefined : undefined;
+    let written: string;
+    try { written = writeProjectFile(this.dir, p, 'cut', { base }); }
+    catch (e) {
+      if (e instanceof ProjectConflict) throw new EditedDuringCut('初剪執行期間這個專案被編輯過（編輯器存檔或其他工具），沒有寫入，那些修改都還在。確定要覆蓋請加上 --force 重跑');
+      throw e;
+    }
+    markCutClean(this.dir, written);
     return p;
   }
 }

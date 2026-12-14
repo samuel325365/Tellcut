@@ -1,8 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createProject } from './ingest.ts';
-import { PROJECT_HISTORY_KEEP, projectHash, updateProjectFile, writeProjectFile } from './projectfile.ts';
+import { PROJECT_HISTORY_KEEP, ProjectConflict, projectHash, saveProjectFile, updateProjectFile, writeProjectFile } from './projectfile.ts';
+import { holdProjectLock } from './test-media.ts';
 
 // another writer pruning at the same time: readdirSync names a version already gone, or one held open (EPERM on Windows)
 const race = vi.hoisted(() => ({ gone: [] as string[], held: [] as string[] }));
@@ -41,15 +42,82 @@ test('it hands back the hash of what it wrote', () => {
   expect(writeProjectFile(dir, { v: 1 }, 'new')).toBe(projectHash(readFileSync(join(dir, 'project.json'), 'utf8')));
 });
 
-test('updateProjectFile starts over when project.json changed under it', async () => {
+const blank = async () => {
   const projectsDir = mkdtempSync(join(tmpdir(), 'pf-')), dir = join(projectsDir, 'p');
   await createProject({ id: 'p', inputs: [], projectsDir, blank: true });
-  let first = true, calls = 0;
-  updateProjectFile(dir, (p) => {
-    calls++;
-    if (first) { first = false; writeFileSync(join(dir, 'project.json'), JSON.stringify({ ...p, meta: { ...p.meta, name: 'by-editor' } })); }
-    p.media.x = { path: 'media/x.wav', duration: 1 };
-  }, 'assets');
-  const now = JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'));
-  expect([now.meta.name, now.media.x.path, calls]).toEqual(['by-editor', 'media/x.wav', 2]);
+  return dir;
+};
+const file = (dir: string) => join(dir, 'project.json');
+const read = (dir: string) => JSON.parse(readFileSync(file(dir), 'utf8'));
+const versions = (dir: string) => (existsSync(join(dir, '.history')) ? readdirSync(join(dir, '.history')).length : 0);
+const lockLeft = (dir: string) => existsSync(join(dir, 'cache', 'project.lock'));
+const codeOf = (f: () => unknown) => { try { f(); } catch (e) { return (e as { code?: unknown }).code ?? (e as Error).constructor.name; } return 'no error'; };
+
+test('a write from an older version waits for another process holding the lock, then is refused: its version stays', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-')), old = writeProjectFile(dir, { v: 'old' }, 'new');
+  const other = JSON.stringify({ v: 'other' });
+  const h = await holdProjectLock(dir, { ms: 500, text: other });
+  const t0 = Date.now();
+  expect(() => writeProjectFile(dir, { v: 'mine' }, 'editor', { base: old })).toThrow(ProjectConflict);
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(300);
+  await h.done;
+  expect(readFileSync(file(dir), 'utf8')).toBe(other);
+  expect(versions(dir)).toBe(0);                                 // a refused write keeps no copy
+  expect(lockLeft(dir)).toBe(false);
+  // from the version on disk it writes
+  expect(() => writeProjectFile(dir, { v: 'mine' }, 'editor', { base: projectHash(other) })).not.toThrow();
+  expect(read(dir).v).toBe('mine');
+}, 30000);
+
+test('updateProjectFile waits for another process holding the lock, then makes its change on top of that one', async () => {
+  const dir = await blank();
+  const h = await holdProjectLock(dir, { ms: 500, text: JSON.stringify({ ...read(dir), meta: { ...read(dir).meta, name: 'by-editor' } }) });
+  updateProjectFile(dir, (p) => { p.media.x = { path: 'media/x.wav', duration: 1 }; }, 'assets');
+  await h.done;
+  const now = read(dir);
+  expect([now.meta.name, now.media.x?.path]).toEqual(['by-editor', 'media/x.wav']);
+}, 30000);
+
+test('a lock whose process is gone does not hold a write up', async () => {
+  const dir = await blank();
+  mkdirSync(join(dir, 'cache'), { recursive: true });
+  writeFileSync(join(dir, 'cache', 'project.lock'), JSON.stringify({ pid: 999999, started: 1 }));
+  const t0 = Date.now();
+  updateProjectFile(dir, (p) => { p.meta.name = 'written'; }, 'assets');
+  expect(Date.now() - t0).toBeLessThan(2000);
+  expect([read(dir).meta.name, lockLeft(dir)]).toEqual(['written', false]);
+});
+
+test('a lock held past the wait is project.busy, and nothing is written', async () => {
+  const dir = await blank(), before = readFileSync(file(dir), 'utf8');
+  const h = await holdProjectLock(dir, { ms: 20000 });
+  try {
+    expect(codeOf(() => writeProjectFile(dir, { v: 1 }, 'editor', { wait: 200 }))).toBe('project.busy');
+    expect(codeOf(() => updateProjectFile(dir, (p) => { p.meta.name = 'x'; }, 'assets', { wait: 200 }))).toBe('project.busy');
+    expect(readFileSync(file(dir), 'utf8')).toBe(before);
+  } finally { h.kill(); }
+  await h.done;
+}, 30000);
+
+test('a write that throws (invalid, from an older version, a mutate that throws) leaves no lock and no copy; the next one writes', async () => {
+  const dir = await blank(), before = readFileSync(file(dir), 'utf8'), n = versions(dir);
+  expect(codeOf(() => updateProjectFile(dir, (p) => { p.meta.width = -1; }, 'assets'))).toBe('ProjectError');
+  expect(codeOf(() => updateProjectFile(dir, () => { throw new Error('mine'); }, 'assets'))).toBe('Error');
+  expect(codeOf(() => writeProjectFile(dir, { v: 1 }, 'editor', { base: 'not-this-one' }))).toBe('project.conflict');
+  expect(codeOf(() => saveProjectFile(dir, { v: 1 }, 'claude'))).toBe('ProjectError');
+  expect([readFileSync(file(dir), 'utf8'), versions(dir), lockLeft(dir)]).toEqual([before, n, false]);
+  updateProjectFile(dir, (p) => { p.meta.name = 'after'; }, 'assets');
+  expect([read(dir).meta.name, versions(dir), lockLeft(dir)]).toEqual(['after', n + 1, false]);
+});
+
+test('updateProjectFile writes the project mutate returns, when it returns one', async () => {
+  const dir = await blank();
+  const r = updateProjectFile(dir, (p) => ({ ...p, meta: { ...p.meta, name: 'returned' } }), 'claude');
+  expect([read(dir).meta.name, r.project.meta.name, r.hash]).toEqual(['returned', 'returned', projectHash(readFileSync(file(dir), 'utf8'))]);
+});
+
+test('a write nested inside another on one call path is refused: this process taking the lock again would drop the outer hold', async () => {
+  const dir = await blank();
+  expect(() => updateProjectFile(dir, () => { writeProjectFile(dir, { v: 1 }, 'cut'); }, 'assets')).toThrow(/already/);
+  expect(lockLeft(dir)).toBe(false);
 });

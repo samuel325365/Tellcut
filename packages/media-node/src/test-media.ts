@@ -1,8 +1,12 @@
-// Generated test media (never real footage), and reading a WAV back. Not a test file itself: tests in several packages import it.
-import { execFile } from 'node:child_process';
-import { rmSync, writeFileSync } from 'node:fs';
+// Generated test media (never real footage), reading a WAV back, and another process holding a project's write lock. Not a test
+// file itself: tests in several packages import it.
+import { execFile, spawn } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { ffmpeg } from './ffmpeg.ts';
+import { projectLock } from './projectfile.ts';
 import { runPy } from './py.ts';
 
 /** A JPG whose stored pixels are left red / right blue (fixtures.py), with optional EXIF orientation, time and GPS. */
@@ -67,6 +71,29 @@ export async function makeClicks(out: string, o: { bpm?: number; seconds?: numbe
   data.writeUInt32LE(sr * 2, 28); data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(n * 2, 40);
   writeFileSync(out, data);
   return out;
+}
+
+// the holder: reads the text to write from stdin, takes the lock, says so, and after `ms` writes the text (if any) and lets go
+const HOLDER = `const [mod, lock, file, ms] = process.argv.slice(1); const { tryLock } = await import(mod); const { writeFileSync } = await import('node:fs');
+let text = ''; process.stdin.setEncoding('utf8'); for await (const c of process.stdin) text += c;
+const release = tryLock(lock); if (!release) { process.stderr.write('the lock is not free'); process.exit(3); }
+process.stdout.write('held');
+setTimeout(() => { if (text) writeFileSync(file, text); release(); process.exit(0); }, Number(ms));`;
+
+/** Another process holding a project's write lock (`cache/project.lock`, projectfile.ts) for `ms`; with `text`, it writes that as
+ *  project.json just before it lets go (an editor save or a tool landing while this process wants to write). Resolves once the
+ *  lock is held; `done` resolves when the holder has let go and exited (or was killed). */
+export async function holdProjectLock(dir: string, o: { ms: number; text?: string }): Promise<{ done: Promise<void>; kill: () => void }> {
+  const lock = projectLock(dir), mod = pathToFileURL(join(import.meta.dirname, 'locks.ts')).href;
+  mkdirSync(dirname(lock), { recursive: true });
+  const c = spawn(process.execPath, ['--input-type=module', '-e', HOLDER, mod, lock, join(dir, 'project.json'), String(o.ms)]);
+  let err = '';
+  c.stderr.on('data', (d) => { err += d; });
+  const done = new Promise<void>((res, rej) => c.on('close', (n) => (n === 0 || n === null ? res() : rej(new Error(`the lock holder exited ${n}: ${err}`)))));
+  done.catch(() => {});   // awaited by the test that cares; a killed holder is not an unhandled rejection
+  c.stdin.end(o.text ?? '');
+  await new Promise<void>((res, rej) => { c.stdout.once('data', () => res()); done.then(() => rej(new Error(`the lock holder ended first: ${err}`)), rej); });
+  return { done, kill: () => { c.kill(); } };
 }
 
 /** A 16-bit PCM WAV as samples per channel (-1…1): what a test checks a cut, a mix or a score by */

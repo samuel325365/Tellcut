@@ -9,7 +9,7 @@ import { NOT_FOUND, StreamParser, type ChatEvent, type ChatTool, type Usage } fr
 import { RECOVERED_NOTE, sessionLog, withRecovered } from './recover.ts';
 import { clearNote, LIVENESS, readNote, recentlyActive, Verdicts, writeNote, type ClaudeNote, type Liveness } from './leftover.ts';
 import { BASH_DEFAULT_TIMEOUT_MS, BASH_MAX_TIMEOUT_MS } from './timeouts.ts';
-import { claudeEnv, killTree as killProcessTree, lockHolder, renameRetry, shellQuote as quote, tryLock, writeProjectFile } from '@tellcut/media-node';
+import { claudeEnv, killTree as killProcessTree, lockHolder, renameRetry, shellQuote as quote, tryLock, updateProjectFile } from '@tellcut/media-node';
 import type { ChatMessage, Lang, PresetChoice } from '@tellcut/protocol';
 
 /**
@@ -222,9 +222,9 @@ export class ChatRunner {
     writeThread(target, home);
     // the preset this conversation used last goes with it into the project
     const preset = home.messages.filter((m) => m.role === 'user' && m.preset).at(-1)?.preset;
+    // (read and written under one hold of the project's lock: a tool the agent left running may still be writing the project)
     if (preset) try {
-      const p = JSON.parse(readFileSync(join(dir, id, 'project.json'), 'utf8'));
-      writeProjectFile(join(dir, id), { ...p, meta: { ...p.meta, preset } }, 'preset');
+      updateProjectFile(join(dir, id), (p) => { p.meta = { ...p.meta, preset }; }, 'preset');
     } catch (e) { console.warn(`preset not written into ${id}: ${(e as Error).message}`); }
     writeThread(chatFile(dir, thread), { ...freshThread(), messages: [
       { role: 'assistant', text: `這串對話已移到專案「${name(id)}」（${id}）：上方的對話選單已切到它，可以在這裡繼續；要剪接細調，點左邊的專案進編輯器。${others.length ? `這次也建了沒用到的專案：${others.map((x) => `「${name(x)}」（${x}）`).join('、')}，不需要的話可以刪掉。` : ''}`, time: new Date().toISOString(), status: 'done',

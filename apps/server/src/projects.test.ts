@@ -161,6 +161,35 @@ test('a PUT made from an older version (If-Match) answers 409 and changes nothin
   expect((await put('demo', named('Forced'))).status).toBe(200);
 });
 
+test('the version a PUT names is checked under the project lock: one another process writes while holding it is a 409, not lost', async () => {
+  const { holdProjectLock } = await import('@tellcut/media-node');
+  const tag = (await fetch(`${base}/api/projects/demo`)).headers.get('etag')!;
+  const named = (name: string) => demoProject({ meta: { ...demoProject().meta, name } });
+  const edited = JSON.stringify(named('Renamed by npm run cut'));
+  // npm run cut (another process) holds the lock and writes while this save is on its way
+  const h = await holdProjectLock(join(root, 'demo'), { ms: 500, text: edited });
+  const r = await fetch(`${base}/api/projects/demo`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': tag }, body: JSON.stringify(named('Tab A')) });
+  await h.done;
+  expect([r.status, (await r.json()).code]).toEqual([409, 'project.conflict']);
+  expect(readFileSync(join(root, 'demo/project.json'), 'utf8')).toBe(edited);
+}, 30000);
+
+test('a lock another process keeps past the wait answers 503 project.busy (the autosave tries again); an invalid body is a 400 first', async () => {
+  const { holdProjectLock } = await import('@tellcut/media-node');
+  const before = readFileSync(join(root, 'demo/project.json'), 'utf8');
+  store.lockWait = 200;
+  const h = await holdProjectLock(join(root, 'demo'), { ms: 20000 });
+  try {
+    const r = await put('demo', demoProject({ meta: { ...demoProject().meta, name: 'Waiting' } }));
+    expect([r.status, (await r.json()).code]).toEqual([503, 'project.busy']);
+    const bad = demoProject();
+    bad.tracks[0].items[0].end = -1;
+    expect((await put('demo', bad)).status).toBe(400);
+    expect(readFileSync(join(root, 'demo/project.json'), 'utf8')).toBe(before);
+  } finally { h.kill(); store.lockWait = undefined; }
+  await h.done;
+}, 30000);
+
 test('a page on another site cannot reach the API through the browser (it could start ffmpeg work with a GET); the tools and the editor can', async () => {
   const get = (site?: string) => fetch(`${base}/api/projects`, site ? { headers: { 'Sec-Fetch-Site': site } } : {});
   expect((await get('cross-site')).status).toBe(403);

@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseProject, ProjectError, type Project } from '@tellcut/engine';
-import { contentType, lookupProject, PROJECT_ID, projectHash, sendFile, withImportQuery, writeProjectFile } from '@tellcut/media-node';
+import { contentType, lookupProject, PROJECT_ID, ProjectConflict, projectHash, sendFile, withImportQuery, writeProjectFile } from '@tellcut/media-node';
 import { HttpError, readJson, sendJson, type Router } from './http.ts';
 
 /** an editor page's id (X-Tellcut-Client on its saves, ?client= on its live stream) */
@@ -60,6 +60,9 @@ export function ifMatch(req: IncomingMessage): string | undefined {
 /** a save or an export from an older version than the one on disk: two tabs must not undo each other, and an export must be of
  *  the version the page previews */
 export const conflictError = () => new HttpError(409, '專案在別的地方被改過（另一個分頁或 Agent）', { conflict: true, code: 'project.conflict' });
+/** another process kept project.json's lock past the wait (a stuck tool, a disk that hangs): not a conflict, so the editor's
+ *  autosave keeps its edits and tries again (a 409 would hold its saves as after an outside change) */
+const busyError = () => new HttpError(503, '專案正被另一個程式寫入，稍後再存', { code: 'project.busy' });
 
 /** a ProjectError as an answer's body: its issues, and its code and params when it has them (project.tooNew…) for the page to word */
 const projectIssue = (e: ProjectError) => ({ issues: e.issues, ...(e.code ? { code: e.code, ...(e.params ? { params: e.params } : {}) } : {}) });
@@ -139,15 +142,26 @@ export class ProjectStore {
   /** the version of project.json on disk: the hash of its text (an ETag) */
   version(id: string): string { return projectHash(readFileSync(join(this.dir(id), 'project.json'), 'utf8')); }
 
+  /** how long a save waits for another process writing project.json (ms); undefined: media-node's default (tests shorten it) */
+  lockWait?: number;
+
   /** base: the version the editor started from; another one on disk now (a second tab, Claude) is a 409, nothing written */
   write(id: string, body: unknown, base?: string): Project {
     const d = this.dir(id);
     let p: Project;
     try { p = parseProject(body); }
     catch (e) { if (e instanceof ProjectError) throw new HttpError(400, 'Invalid project', projectIssue(e)); throw e; }
-    if (base !== undefined && base !== this.version(id)) throw conflictError();
-    // the same writer as npm run cut / new (media-node projectfile.ts): one history, one way of keeping it short
-    this.lastHash.set(id, writeProjectFile(d, body, 'editor'));
+    // the same writer as npm run cut / new (media-node projectfile.ts): one history, one way of keeping it short. The version is
+    // checked there, under the project's lock: checked here first, another process (npm run cut, assets get) could write between
+    // the check and the rename, and one of the two saves was lost though both said they succeeded
+    let hash: string;
+    try { hash = writeProjectFile(d, body, 'editor', { base, wait: this.lockWait }); }
+    catch (e) {
+      if (e instanceof ProjectConflict) throw conflictError();
+      if ((e as { code?: unknown }).code === 'project.busy') throw busyError();
+      throw e;
+    }
+    this.lastHash.set(id, hash);
     return p;
   }
 
