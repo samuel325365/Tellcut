@@ -2,7 +2,8 @@
 import { moveItems } from '@tellcut/engine';
 import { ApiError } from './api.ts';
 import { Editor } from './editor.ts';
-import { fakes } from './editor-test-kit.ts';
+import { fakes, live } from './editor-test-kit.ts';
+import { t } from './i18n/index.ts';
 
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
@@ -49,6 +50,48 @@ test('a refused export (one already running) and a failed save show why, and not
   await ed3.open();
   await ed3.exportVideo();
   expect(ed3.store.get().exportError).toBe('無法開始輸出：效果模組載入失敗：boom');
+});
+
+test('changed outside with nothing unsaved: export is refused (disk holds another version than the preview), nothing is started', async () => {
+  const L = live(), started: string[] = [];
+  const { api, bridge } = fakes({ ...L.over, exportStart: async () => { started.push('x'); return {} as any; } });
+  const ed = new Editor('demo', { api, bridge });
+  await ed.open();
+  L.send({ type: 'changed-on-disk' });
+  const done = ed.exportVideo();
+  await vi.advanceTimersByTimeAsync(1000);
+  await done;
+  expect(started).toEqual([]);
+  expect([ed.store.get().exportJob, ed.store.get().exportError]).toEqual([null, t('ed.exDisk')]);
+});
+
+test('after Ignore with nothing unsaved, the page’s version is written, and the export that follows starts from it', async () => {
+  const L = live(), order: string[] = [];
+  const { api, bridge, saved } = fakes({ ...L.over,
+    save: async (_: string, p: unknown) => { order.push('save'); saved.push(p); },
+    exportStart: async () => { order.push('export'); return { id: 'e1', label: 'x', status: 'queued', progress: 0, message: '', log: [] }; } });
+  const ed = new Editor('demo', { api, bridge });
+  await ed.open();
+  L.send({ type: 'changed-on-disk' });
+  ed.ignoreDisk();
+  const done = ed.exportVideo();
+  await vi.advanceTimersByTimeAsync(1000);
+  await done;
+  expect(order).toEqual(['save', 'export']);
+  expect(saved).toEqual([ed.store.get().project]);
+  expect(ed.store.get().exportError).toBe('');
+});
+
+test('an export start refused because the file changed outside (409 project.conflict) holds saves like a refused save and says why', async () => {
+  const { api, bridge, saved } = fakes({ exportStart: async () => { throw new ApiError(409, '專案在別的地方被改過（另一個分頁或 Agent）', [], 'project.conflict'); } });
+  const ed = new Editor('demo', { api, bridge });
+  await ed.open();
+  await ed.exportVideo();
+  const s = ed.store.get();
+  expect([s.diskChanged, s.exportJob, s.exportError]).toEqual([true, null, t('ed.exDisk')]);
+  ed.apply((d) => moveItems(d, { ids: ['c1'], dt: 1 }));
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(saved).toHaveLength(0);                       // held until Reload or Ignore
 });
 
 test('reopening the editor picks up an export that is still running', async () => {

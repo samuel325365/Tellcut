@@ -555,8 +555,14 @@ export class Editor {
     await this.open();
     return true;
   }
-  /** Keep this version: the held edits are saved over the outside change. */
-  ignoreDisk() { this.set({ diskChanged: false }); this.deps.api.forgetVersion?.(this.id); this.autosave?.hold(false); }
+  /** Keep this version: this page's project is saved over the outside change, held edits and all, and also when no edit was
+   *  waiting (the file on disk must be the version the preview shows, which an export renders). */
+  ignoreDisk() {
+    this.set({ diskChanged: false });
+    this.deps.api.forgetVersion?.(this.id);
+    if (this.history) this.autosave?.schedule(this.history.project);   // what apply() hands it: the project, never a proposal's preview
+    this.autosave?.hold(false);
+  }
 
   private queueState() {
     const s = this.s;
@@ -877,7 +883,8 @@ export class Editor {
 
   // ---------------------------------------------------------------- export and analysis (editor/exports.ts, editor/analysis.ts)
   private exportsTracker: ExportTracker | undefined;
-  private get exportsCtl() { return (this.exportsTracker ??= new ExportTracker({ id: this.id, api: this.deps.api, store: this.store, settle: async () => !this.autosave || await this.autosave.settle() })); }
+  private get exportsCtl() { return (this.exportsTracker ??= new ExportTracker({ id: this.id, api: this.deps.api, store: this.store, settle: async () => !this.autosave || await this.autosave.settle(),
+    outside: () => this.outside() })); }
   /** Saves, then starts an export of the saved project and follows it (spec §7.1: the snapshot is what is on disk). */
   exportVideo() { return this.exportsCtl.start(); }
   cancelExport() { this.exportsCtl.cancel(); }

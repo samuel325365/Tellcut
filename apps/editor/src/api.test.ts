@@ -58,6 +58,26 @@ test('a save carries the version the project was read at (If-Match) and then the
   expect(sent).toEqual(['"v1"', '"v2"', null]);
 });
 
+test('an export start carries the version this page last read or wrote (If-Match), and none after forgetVersion', async () => {
+  const sent: Array<string | null> = [];
+  let tag = '"r1"';
+  vi.stubGlobal('fetch', async (u: string, init?: RequestInit) => {
+    if (u.endsWith('/export')) { sent.push(new Headers(init?.headers).get('If-Match')); return json(202, { id: 'e1' }); }
+    if (init?.method === 'PUT') tag = '"w1"';
+    const r: any = json(200, init?.method === 'PUT' ? { ok: true } : { version: 1 });
+    r.headers.set('etag', tag);
+    return r;
+  });
+  await api.exportStart('exp');           // never read: nothing to send
+  await api.project('exp');
+  await api.exportStart('exp');
+  await api.save('exp', {});
+  await api.exportStart('exp');
+  api.forgetVersion('exp');
+  await api.exportStart('exp');
+  expect(sent).toEqual([null, '"r1"', '"w1"', null]);
+});
+
 test('a save and the live stream carry this page\u2019s id: the server tells the other tabs of the save, not this one', async () => {
   const sent: Array<string | null> = [];
   vi.stubGlobal('fetch', async (_u: string, init?: RequestInit) => { sent.push(new Headers(init?.headers).get('X-Tellcut-Client')); return json(200, { ok: true }); });

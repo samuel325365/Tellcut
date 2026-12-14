@@ -7,23 +7,34 @@ import { errText, t } from '../i18n/index.ts';
 export class ExportTracker {
   private following = '';
   private starting = false;
-  /** `settle`: wait for the autosave; false when the project could not be saved */
-  constructor(private c: { id: string; api: Api; store: Store<EditorState>; settle: () => Promise<boolean> }) {}
+  /** `settle`: wait for the autosave; false when the project could not be saved. `outside`: project.json was changed outside
+   *  (the server refused the export's version): show the changed-on-disk bar and hold saves, as a refused save does */
+  constructor(private c: { id: string; api: Api; store: Store<EditorState>; settle: () => Promise<boolean>; outside: () => void }) {}
   private get s() { return this.c.store.get(); }
   private set(patch: Partial<EditorState>) { this.c.store.set(patch); }
 
-  /** Saves, then starts an export of the saved project and follows it (spec §7.1: the snapshot is what is on disk). */
+  /** Saves, then starts an export of the saved project and follows it (spec §7.1: the snapshot is what is on disk). The export is
+   *  of the exact version this page holds: while the file on disk is another one (changed outside, not reloaded or ignored yet)
+   *  nothing starts, and the server refuses a start from an older version than the one on disk. */
   async start() {
     const cur = this.s.exportJob;
     // a second press while the first is still saving or starting only opens the panel
     if (this.starting || (cur && !isTerminal(cur.status))) { this.set({ exportOpen: true }); return; }
+    // with or without an edit waiting: what is on disk is not what the preview shows
+    if (this.s.diskChanged) { this.set({ exportOpen: true, exportError: t('ed.exDisk'), exportJob: null }); return; }
     this.starting = true;
     this.set({ exportOpen: true, exportError: '', exportJob: null });   // the previous result is gone once a new export starts
     let job;
     try {
       if (!(await this.c.settle())) { this.set({ exportError: this.s.diskChanged ? t('ed.exDisk') : t('ed.exSaveFail', { err: this.s.saveError }) }); return; }
       try { job = await this.c.api.exportStart(this.c.id); }
-      catch (e) { this.set({ exportJob: null, exportError: t('ed.exStartFail', { err: errText(e) }) }); return; }
+      catch (e) {
+        // the change notice had not reached this page yet: the server saw another version on disk than the one it holds
+        const conflict = e instanceof ApiError && e.status === 409 && e.code === 'project.conflict';
+        if (conflict) this.c.outside();
+        this.set({ exportJob: null, exportError: conflict ? t('ed.exDisk') : t('ed.exStartFail', { err: errText(e) }) });
+        return;
+      }
     } finally { this.starting = false; }
     this.set({ exportJob: job });
     await this.follow(job.id);

@@ -342,7 +342,7 @@ export const en: Record<Key, string> = {
   'ed.exFailed': 'Export failed: {err}',
   'ed.exCancelled': 'Cancelled',
   'ed.exNone': 'Nothing exported yet',
-  'ed.exDisk': "The project file was changed outside and the editor's edits are not saved yet: Reload or Ignore first, then export",
+  'ed.exDisk': 'The project file was changed outside and is not the version previewed here: Reload or Ignore first, then export',
   'ed.exSaveFail': 'Saving failed, so it cannot be exported: {err}',
   'ed.exStartFail': 'Could not start the export: {err}',
   'ed.exLost': 'Export interrupted: the server cannot find this job (it may have restarted)',

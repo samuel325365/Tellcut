@@ -6,7 +6,7 @@ import type { FxIssue, Project, Registry } from '@tellcut/engine';
 import { exportLock, listExports, lockHolder, nextExportBase, prepareProject, refreshCredits, renderVideo, sitePath, snapshotStamp, tryExportLock } from '@tellcut/media-node';
 import { HttpError, readJson, sendJson, type Router } from './http.ts';
 import { JobError, type JobCtx, type JobQueue } from './jobs.ts';
-import type { ProjectStore } from './projects.ts';
+import { conflictError, ifMatch, type ProjectStore } from './projects.ts';
 
 /** cache/export.lock (media-node exports.ts), held for the whole job: another server or a command-line render exporting the
  *  project makes this one say it is busy instead of waiting */
@@ -65,7 +65,11 @@ export function exportRoutes(r: Router, store: ProjectStore, queue: JobQueue, re
   r.post('/api/projects/:id/export', async (req, res, { id }) => {
     const parsed = BodyZ.safeParse((await readJson(req)) ?? {});
     if (!parsed.success) throw new HttpError(400, 'Invalid export range', { issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
-    const dir = store.dir(id), project = store.read(id);   // the snapshot: edits after this point do not affect the export
+    // the snapshot: edits after this point do not affect the export. The project and its version come from one read of the file:
+    // an export from the editor names the version its preview shows (If-Match), and one written outside since is refused like a
+    // save from it (the page holds its saves and shows the changed-on-disk bar); without one (a script, an older page) whatever is on disk
+    const base = ifMatch(req), dir = store.dir(id), { project, version } = store.snapshot(id);
+    if (base !== undefined && base !== version) throw conflictError();
     const { from, to } = parsed.data, d = project.meta.duration;
     if ((to ?? d) > d + 1e-6 || (from ?? 0) >= (to ?? d)) throw new HttpError(400, `Invalid export range ${from ?? 0}–${to ?? d} s (project is ${d} s)`);
     if (queue.active('export').length) throw new HttpError(409, 'An export is already queued or running', { code: 'export.busy' });

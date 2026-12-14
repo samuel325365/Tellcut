@@ -1,5 +1,6 @@
-// One export of a project at a time across servers on the same projects/ (media-node exports.ts exportLock). No Chrome: every export here
-// stops before rendering (a lock held elsewhere, or an offline source failing the prepare step).
+// One export of a project at a time across servers on the same projects/ (media-node exports.ts exportLock), and the export POST's
+// refusals that need no rendering (a stale If-Match). No Chrome: every export here stops before rendering (a lock held elsewhere, a
+// conflict, or an offline source failing the prepare step).
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,6 +24,22 @@ afterAll(async () => { other.kill(); await app.close(); });
 
 const held = () => { mkdirSync(join(demo, 'cache'), { recursive: true }); writeFileSync(exportLock(demo), JSON.stringify({ pid: other.pid, started: Date.now() })); };
 const exportsMade = () => (existsSync(join(demo, 'exports')) ? readdirSync(join(demo, 'exports')) : []);
+
+// first, while no export lock is around (the tests below leave one behind): the answer is about the version alone
+test('an export asked for from an older version than the one on disk (If-Match) is refused as a conflict, nothing queued', async () => {
+  const stale = (await fetch(`${base}/api/projects/demo`)).headers.get('etag')!;
+  const before = readFileSync(join(demo, 'project.json'), 'utf8');
+  try {
+    const p = demoProject();
+    p.sources.s1.path = 'missing.mp4';
+    p.meta.name = 'Changed outside';
+    writeFileSync(join(demo, 'project.json'), JSON.stringify(p));   // another tab, npm run cut, an agent
+    const r = await fetch(`${base}/api/projects/demo/export`, { method: 'POST', headers: { 'If-Match': stale } });
+    expect(r.status).toBe(409);
+    expect(await r.json()).toMatchObject({ code: 'project.conflict', conflict: true });
+    expect(app.queue.list().filter((j) => j.kind === 'export')).toEqual([]);   // not even a job that fails later
+  } finally { writeFileSync(join(demo, 'project.json'), before); }
+});
 
 test('a project another server is exporting: the export is refused as busy, and so is a delete', async () => {
   held();

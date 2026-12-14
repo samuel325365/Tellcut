@@ -75,7 +75,12 @@ export const api = {
   musicPeaks: (id: string, media: string) => req<PeakInfo>(`/api/projects/${enc(id)}/media/music-peaks/${enc(media)}`),
   transcript: (id: string, source: string) => req<Transcript>(`/api/projects/${enc(id)}/media/transcript/${enc(source)}`),
   beats: (id: string, media: string) => req<{ bpm: number; offset: number; beats: number[] }>(`/api/projects/${enc(id)}/media/beats/${enc(media)}`),
-  exportStart: (id: string) => req<JobView>(`/api/projects/${enc(id)}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+  /** of the version this page last read or wrote (If-Match): one changed outside since is refused (409 project.conflict), so the
+   *  film is the one the preview shows */
+  exportStart: (id: string) => {
+    const base = versions.get(id);
+    return req<JobView>(`/api/projects/${enc(id)}/export`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(base ? { 'If-Match': base } : {}) }, body: '{}' });
+  },
   exports: (id: string) => req<ExportEntry[]>(`/api/projects/${enc(id)}/exports`),
   job: (jobId: string) => req<JobView>(`/api/jobs/${enc(jobId)}`),
   jobs: () => req<Array<JobView & { kind: string; project: string }>>('/api/jobs'),

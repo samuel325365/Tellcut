@@ -16,12 +16,13 @@ beforeAll(async () => {
 }, 120000);
 afterAll(async () => { await app.close(); rmSync(root, { recursive: true, force: true }); });
 
-const post = (body?: unknown) => fetch(`${base}/api/projects/demo/export`, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) });
+const post = (body?: unknown, headers?: Record<string, string>) => fetch(`${base}/api/projects/demo/export`, { method: 'POST', headers, body: body === undefined ? undefined : JSON.stringify(body) });
 const mp4s = () => (existsSync(join(demo, 'exports')) ? readdirSync(join(demo, 'exports')).filter((f) => f.endsWith('.mp4')) : []);
 const leftovers = () => [...readdirSync(demo).filter((f) => f.startsWith('.export-')), ...readdirSync(join(demo, 'cache')).filter((f) => f.startsWith('index-'))];
 
 test('exports a snapshot to exports/<name>-<stamp>.mp4 with a log; later edits do not leak in', async () => {
-  const r = await post();
+  // as the editor asks: of the version it last read (If-Match), which is the one on disk (export-lock.test.ts: a stale one is refused)
+  const r = await post(undefined, { 'If-Match': (await fetch(`${base}/api/projects/demo`)).headers.get('etag')! });
   expect(r.status).toBe(202);
   const job = await r.json();
   const busy = await post();

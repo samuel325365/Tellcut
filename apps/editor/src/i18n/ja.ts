@@ -342,7 +342,7 @@ export const ja: Record<Key, string> = {
   'ed.exFailed': '書き出しに失敗：{err}',
   'ed.exCancelled': 'キャンセルしました',
   'ed.exNone': 'まだ書き出していません',
-  'ed.exDisk': 'プロジェクトファイルが外部で変更され、エディタ内の編集はまだ保存されていません：先に Reload か Ignore をしてから書き出してください',
+  'ed.exDisk': 'プロジェクトファイルが外部で変更され、ここでプレビューしている版とは違います：先に Reload か Ignore をしてから書き出してください',
   'ed.exSaveFail': '保存に失敗したため書き出せません：{err}',
   'ed.exStartFail': '書き出しを始められません：{err}',
   'ed.exLost': '書き出しが中断：サーバーがこのジョブを見つけられません（再起動した可能性があります）',

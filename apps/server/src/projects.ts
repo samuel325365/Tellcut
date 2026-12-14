@@ -1,7 +1,7 @@
 // project.json storage (spec §6.1, §8): list, read, validated atomic writes with a 20-version history.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseProject, ProjectError, type Project } from '@tellcut/engine';
 import { contentType, lookupProject, PROJECT_ID, projectHash, sendFile, withImportQuery, writeProjectFile } from '@tellcut/media-node';
 import { HttpError, readJson, sendJson, type Router } from './http.ts';
@@ -51,6 +51,15 @@ export function sendProjectFile(req: Parameters<typeof sendFile>[0], res: Server
   }
   return sendFile(req, res, path);
 }
+
+/** The version (ETag) a request was made from, from its If-Match; undefined when it sent none (a script, an older page). */
+export function ifMatch(req: IncomingMessage): string | undefined {
+  const m = req.headers['if-match'];
+  return typeof m === 'string' ? m.replace(/^W\//, '').replace(/"/g, '') : undefined;
+}
+/** a save or an export from an older version than the one on disk: two tabs must not undo each other, and an export must be of
+ *  the version the page previews */
+export const conflictError = () => new HttpError(409, '專案在別的地方被改過（另一個分頁或 Agent）', { conflict: true, code: 'project.conflict' });
 
 /** a ProjectError as an answer's body: its issues, and its code and params when it has them (project.tooNew…) for the page to word */
 const projectIssue = (e: ProjectError) => ({ issues: e.issues, ...(e.code ? { code: e.code, ...(e.params ? { params: e.params } : {}) } : {}) });
@@ -116,14 +125,15 @@ export class ProjectStore {
   }
 
   /** project.json read once, checked, and the hash of that same text (its ETag): read three times, a save landing between the
-   *  reads paired the new body with the old tag, and the editor's next save got a 409 for nothing */
-  snapshot(id: string): { raw: unknown; version: string } {
+   *  reads paired the new body with the old tag, and the editor's next save got a 409 for nothing. `project` is the parsed
+   *  copy of that same text (the export's snapshot, checked against the version the page sent) */
+  snapshot(id: string): { raw: unknown; project: Project; version: string } {
     const text = readFileSync(join(this.dir(id), 'project.json'), 'utf8');
-    let raw: unknown;
+    let raw: unknown, project: Project;
     try { raw = JSON.parse(text); } catch (e) { throw new HttpError(422, 'project.json is not valid JSON', { issues: [(e as Error).message] }); }
-    try { parseProject(raw); }
+    try { project = parseProject(raw); }
     catch (e) { if (e instanceof ProjectError) throw new HttpError(422, 'Invalid project.json', projectIssue(e)); throw e; }
-    return { raw, version: projectHash(text) };
+    return { raw, project, version: projectHash(text) };
   }
 
   /** the version of project.json on disk: the hash of its text (an ETag) */
@@ -135,7 +145,7 @@ export class ProjectStore {
     let p: Project;
     try { p = parseProject(body); }
     catch (e) { if (e instanceof ProjectError) throw new HttpError(400, 'Invalid project', projectIssue(e)); throw e; }
-    if (base !== undefined && base !== this.version(id)) throw new HttpError(409, '專案在別的地方被改過（另一個分頁或 Agent）', { conflict: true, code: 'project.conflict' });
+    if (base !== undefined && base !== this.version(id)) throw conflictError();
     // the same writer as npm run cut / new (media-node projectfile.ts): one history, one way of keeping it short
     this.lastHash.set(id, writeProjectFile(d, body, 'editor'));
     return p;
@@ -167,8 +177,7 @@ export function projectRoutes(r: Router, store: ProjectStore) {
   const tag = (v: string) => `"${v}"`;
   r.get('/api/projects/:id', (_req, res, { id }) => { const s = store.snapshot(id); sendJson(res, 200, s.raw, { ETag: tag(s.version) }); });
   r.put('/api/projects/:id', async (req, res, { id }) => {
-    const m = req.headers['if-match'], base = typeof m === 'string' ? m.replace(/^W\//, '').replace(/"/g, '') : undefined;
-    store.write(id, await readJson(req), base);
+    store.write(id, await readJson(req), ifMatch(req));
     // the page that saved (api.ts sends its id): the other tabs on this project must hear of it, it must not
     const c = req.headers['x-tellcut-client'], writer = typeof c === 'string' && CLIENT_ID.test(c) ? c : undefined;
     for (const f of store.saved) f(id, writer);

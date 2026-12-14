@@ -341,7 +341,7 @@ export const zh = {
   'ed.exFailed': '輸出失敗：{err}',
   'ed.exCancelled': '已取消',
   'ed.exNone': '還沒有輸出過',
-  'ed.exDisk': '專案檔在外面被改過，編輯器裡的修改還沒存：先重新載入（Reload）或忽略（Ignore）再輸出',
+  'ed.exDisk': '專案檔在外面被改過，和這裡的預覽不是同一版：先重新載入（Reload）或忽略（Ignore）再輸出',
   'ed.exSaveFail': '存檔失敗，無法輸出：{err}',
   'ed.exStartFail': '無法開始輸出：{err}',
   'ed.exLost': '輸出中斷：伺服器找不到這個工作（可能已重新啟動）',
