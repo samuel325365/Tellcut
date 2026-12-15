@@ -50,6 +50,24 @@ async function ndjson<E>(url: string, init: RequestInit | undefined, on: (e: E) 
   if (buf.trim()) on(JSON.parse(buf));
 }
 
+export interface AutoRequest {
+  engine: ChatEngine; brief: string; mode: 'fresh' | 'remake' | 'fix'; style: 'diary' | 'editorial' | 'film';
+  duration: number; budgetUsd: number; tokenBudget: number; retries: number;
+}
+export interface AutoEvent {
+  phase: string; project: string; tokens?: number; usd?: number; calls?: number; missing?: number;
+  warnings?: string[]; error?: string; cancelled?: boolean; code?: string;
+}
+const autoPath = (source: string) => `/api/projects/${enc(source)}/auto`;
+/** Disconnecting a viewer leaves the server job running. Only DELETE cancels a particular job. */
+export const autoApi = {
+  status: (source: string, signal?: AbortSignal) => req<{ enabled: boolean; running: boolean; event?: AutoEvent }>(autoPath(source), { signal }),
+  watch: (source: string, on: (event: AutoEvent) => void, signal: AbortSignal) => ndjson(autoPath(source) + '?stream=1', { signal }, on),
+  start: (source: string, request: AutoRequest, on: (event: AutoEvent) => void, signal: AbortSignal) =>
+    ndjson(autoPath(source), { ...jsonPost(request), signal }, on),
+  stop: (source: string, project: string) => req<{ ok: true }>(autoPath(source) + '?project=' + enc(project), { method: 'DELETE' }),
+};
+
 export const api = {
   clientId: CLIENT as string | undefined,
   gallery: () => req<GalleryIndex>('/api/gallery'),

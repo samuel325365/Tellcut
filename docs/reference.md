@@ -3,8 +3,23 @@
 For developers and anyone who wants the command line: every command, the project folder format and the code architecture. The general introduction is the [README](../README.md) (translations: [README.zh-TW.md](../README.zh-TW.md), [README.ja.md](../README.ja.md)).
 
 Tellcut is a video editor you use in a local browser (Node 24 + TypeScript, Windows and macOS).
-Beside it is an agent (currently Claude Code): with a "generation toolkit" (first-cut scripts, blocks, recipes, voice-over, score, checks) it makes a video from your footage, and you then fine-tune it on the timeline and export.
+The editor supports Codex and Claude Code. Chat can build a cut with scripts, blocks, recipes, voice-over, music and checks. You can then refine the timeline and export.
 The whole program lives in this `tellcut/` folder and can be taken away on its own.
+
+## Automatic short videos
+
+Open Auto edit in a saved project's chat panel or run `npm run tellcut -- auto --help`. Each job creates a new project. A fresh job sends a numbered contact sheet to a separate non-interactive model session. A remake reuses the timeline and sends a small set of editable copy fields and a capped transcript. Review the source material before sending it to your chosen model.
+
+```sh
+npm run tellcut -- auto --input ../footage --id trip --style diary --duration 96 --budget-usd 1.5 --token-budget 100000 --retries 1
+npm run tellcut -- auto --source-project trip --id second --style film --memory trip
+npm run tellcut -- auto --remake trip --id new-copy --brief "Retell the ending"
+npm run tellcut -- auto --fix trip --id changes --brief "Mention the garden in chapter six"
+npm run tellcut -- auto --layout trip --id adjusted
+npm run tokens -- trip
+```
+
+The defaults are GPT-6.3 Astra for planning and GPT-6.1 Terra for corrections. Select Claude Code with `--engine claude`. Limits apply per job. The preflight estimates the next request and the ledger reconciles actual usage when the CLI returns. A single turn can exceed its reservation. Missing billing data stops retries. The local process checks, renders, decodes and verifies the export. Inspect warnings before sharing. `--draft-only` stops after checks, and `--resume <id>` exports an unchanged checked project without another AI call. Use `--json` for one event per line. See the [guide in Traditional Chinese](auto.zh-TW.md) for output files.
 
 To install, see [INSTALL.md](../INSTALL.md): install Node 24, Chrome and Claude Code first, then run `npm run setup`. When something goes wrong, run `npm run doctor` first.
 

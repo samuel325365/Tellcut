@@ -13,6 +13,7 @@ import { getLang, useLang } from './i18n/lang.ts';
 import { analysisText, chatErrorText, noticeText, toolText } from './i18n/format.ts';
 import { IconArrowUp, IconPlug, IconPlus, IconSpark, IconStop, IconX, kindIcon } from './icons.tsx';
 import { SourcePicker, sourceName } from './SourcePicker.tsx';
+import { AutoEdit } from './AutoEdit.tsx';
 import type { SourceInfo } from '@tellcut/protocol';
 
 function Steps({ tools }: { tools: ChatTool[] }) {
@@ -112,6 +113,7 @@ function Message({ m, presetNames }: { m: ChatMessage; presetNames?: Record<stri
 
 export interface ChatPanelProps {
   session: ChatSession;
+  projectId?: string;
   /** where the panel sits: labels are English in the editor, the chosen language on the home page (default) */
   surface?: 'home' | 'editor';
   hint?: string;
@@ -131,7 +133,7 @@ export interface ChatPanelProps {
   append?: { text: string; n: number };
 }
 
-export function ChatPanel({ session, surface = 'home', hint, welcome, attachments = [], onAttach, onDetach, onSent, preset, onClearPreset, presetNames, append }: ChatPanelProps) {
+export function ChatPanel({ session, projectId, surface = 'home', hint, welcome, attachments = [], onAttach, onDetach, onSent, preset, onClearPreset, presetNames, append }: ChatPanelProps) {
   const lang = useLang();
   const [, redraw] = useReducer((x: number) => x + 1, 0);
   useEffect(() => session.subscribe(redraw as () => void), [session]);
@@ -200,6 +202,7 @@ export function ChatPanel({ session, surface = 'home', hint, welcome, attachment
           aria-label={t('api.buttonTip')} onClick={() => setPicking(!picking)}>
           <IconPlug size={16} />{uiLabel('api.button', surface)}{picked.length > 0 && <span class="n">{picked.length}</span>}</button>}
         <span class="grow" />
+        {surface === 'editor' && projectId && <AutoEdit key={projectId} source={projectId} engine={s.engine ?? DEFAULT_CHAT_ENGINE} busy={s.running} />}
         <select class="engine-picker" data-chat-engine aria-label={t('chat.engine')} data-tip={t('chat.engineTip')}
           disabled={s.running} value={s.engine ?? DEFAULT_CHAT_ENGINE}
           onChange={(e) => session.setEngine(e.currentTarget.value as ChatEngine)}>

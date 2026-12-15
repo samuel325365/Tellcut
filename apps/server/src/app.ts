@@ -10,6 +10,7 @@ import { ProjectStore, projectRoutes } from './projects.ts';
 import { JobQueue, jobRoutes, type JobInfo } from './jobs.ts';
 import { mediaRoutes } from './media.ts';
 import { exportRoutes } from './export.ts';
+import { autoRoutes, type AutoRunner } from './auto.ts';
 import { galleryRoutes } from './gallery.ts';
 import { libraryRoutes } from './library.ts';
 import { liveRoutes } from './live.ts';
@@ -33,6 +34,8 @@ export interface AppOptions { projectsDir: string; playerDist?: string; editorDi
   claude?: string;
   /** Explicitly injecting only a Claude test command keeps that test server off the real Codex account. */
   codex?: string;
+  /** Tests run auto jobs on fixture projects without launching models or renderers. */
+  autoRunner?: AutoRunner;
   /** where the presets are read from (tests point them at a temporary folder); default guides/presets and <projectsDir>/_presets */
   presetDirs?: PresetDirs;
   /** the outside sources the API menu lists (tests pass their own); default tellcut/sources.json and sources.local.json */
@@ -60,6 +63,7 @@ export function createApp(o: AppOptions) {
   // work outside the queue that a delete must wait for (imports, a preset's poster)
   const holds = new ProjectHolds();
   projectRoutes(r, store);
+  const auto = autoRoutes(r, store, holds, o.autoRunner);
   jobRoutes(r, queue, () => holds.jobs());
   // a project's analysis finished: its chat may be waiting for it (set once the chat routes exist)
   let analyzed = (_id: string, _since: number, _jobs: JobInfo[]) => {};
@@ -119,6 +123,11 @@ export function createApp(o: AppOptions) {
     store, registry, queue, holds, server,
     // a port in use rejects (EADDRINUSE) instead of an 'error' no one listens to
     listen: (port = 0) => new Promise<number>((ok, no) => { server.once('error', no); server.listen(port, '127.0.0.1', () => { server.off('error', no); const p = (server.address() as AddressInfo).port; chat.serverUrl = `http://127.0.0.1:${p}`; ok(p); }); }),
-    close: () => new Promise<void>((ok) => { chat.stopAll(); queue.cancelAll(); server.closeAllConnections(); server.close(() => ok()); }),
+    close: async () => {
+      chat.stopAll(); queue.cancelAll();
+      const stopping = auto.close();
+      server.closeAllConnections();
+      await Promise.all([stopping, new Promise<void>((ok) => server.close(() => ok()))]);
+    },
   };
 }

@@ -32,7 +32,7 @@ function EditorChat({ editor }: { editor: Editor }) {
   const add = (a: Attachment[]) => setAtts([...atts, ...a.filter((x) => !atts.some((y) => y.path === x.path))]);
   const fs = editor.fs;
   return <>
-    <ChatPanel session={editor.chat} surface="editor" hint={t('ed.chatHint')} attachments={atts} onAttach={fs && (() => setImporting(true))}
+    <ChatPanel session={editor.chat} surface="editor" projectId={editor.id} hint={t('ed.chatHint')} attachments={atts} onAttach={fs && (() => setImporting(true))}
       onDetach={(i) => setAtts(atts.filter((_, k) => k !== i))} onSent={() => setAtts([])} />
     {importing && fs && <ImportDialog api={fs} surface="editor" onAdd={add} onClose={() => setImporting(false)} />}
   </>;
