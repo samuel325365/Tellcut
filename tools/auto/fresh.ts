@@ -12,9 +12,9 @@ import { arrange, type StoryCut } from './fresh-cut.ts';
 export const FRESH_STYLES = ['editorial', 'diary', 'film'] as const;
 type Style = typeof FRESH_STYLES[number];
 const looks = {
-  editorial: { beats: [6, 4, 2, 6, 6], music: 'pluck', label: '雜誌跨頁，講究短句、對比和卡點' },
-  diary: { beats: [4, 3, 5, 4], music: 'postcard-felt', label: '旅行手札，像寄給朋友的明信片' },
-  film: { beats: [4, 6, 4, 6], music: 'walking-pizz', label: '觀景窗與場記，讓動作與細節推進故事' },
+  editorial: { beats: [6, 4, 2, 6, 6], music: 'linen-club', label: '雜誌跨頁，講究短句、對比和卡點' },
+  diary: { beats: [4, 3, 5, 4], music: 'window-keys', label: '旅行手札，像寄給朋友的明信片' },
+  film: { beats: [4, 6, 4, 6], music: 'flour-waltz', label: '觀景窗與場記，讓動作與細節推進故事' },
 } as const;
 
 type Candidate = { id: string; image: boolean; start: number; span: number };

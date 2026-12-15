@@ -55,7 +55,11 @@ for (const style of FRESH_STYLES) test(style + ' delivers 96 seconds in time wit
   const clips = tracks.find(t => t.kind === 'video')!.items;
   expect(clips).toHaveLength(8 * per);
   expect(clips.at(-1)?.end).toBeCloseTo(96, 5);
-  expect(tracks.find(t => t.kind === 'sfx')?.items.length).toBeGreaterThanOrEqual(9);
+  const sounds = tracks.find(t => t.kind === 'sfx')!.items;
+  expect(sounds).toHaveLength(6);
+  expect(sounds.every(x => x.params.texture === 'soft')).toBe(true);
+  expect(new Set(sounds.map(x => x.params.take)).size).toBe(sounds.length);
+  expect(cut.music).toBe(({ editorial: 'linen-club', film: 'flour-waltz', diary: 'window-keys' })[cut.style]);
   expect(tracks.find(t => t.kind === 'overlay')?.items.at(-1)?.end).toBeCloseTo(96, 5);
 });
 
