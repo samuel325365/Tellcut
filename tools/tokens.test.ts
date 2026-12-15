@@ -57,6 +57,49 @@ test('the all-chats report counts moved turns once, itemizes prices and separate
   expect(chatReport(root, 'film')).not.toContain('untabled');
 });
 
+test('auto-only projects, repairs and later project chat are counted once per source', () => {
+  const { root, save, codex, usage } = chatFixture();
+  const auto = join(root, 'film', 'auto');
+  mkdirSync(auto, { recursive: true });
+  const ledger = JSON.stringify({ messages: [
+    { ...codex, time: 1, engine: 'codex' },
+    { role: 'assistant', time: 2, engine: 'codex', usage: { ...usage, model: 'gpt-6.1-terra', costKind: 'estimated', cost: 0.002 } },
+    { role: 'assistant', time: 3, engine: 'codex' },
+  ] });
+  writeFileSync(join(auto, 'usage.json'), ledger);
+  writeFileSync(join(auto, 'report.json'), ledger);
+  const only = chatReport(root, 'film');
+  expect(only).toMatch(/自動剪輯（auto） +2\/3 .*3,000 tokens +US\$0.005456/);
+  expect(only).toContain('1 則沒有用量紀錄');
+  expect(only).toMatch(/Codex · gpt-6\.1-terra +1\/1 .*1,500 tokens/);
+  expect(only).not.toContain('聊天');
+  save('film', 's1', [codex]);
+  save('home-000001', 's1', [codex]); // still moving to film
+  for (const target of ['film', '--all']) {
+    const report = chatReport(root, target);
+    expect(report).toMatch(/合計 +4,500/);
+    expect(report).toContain('US$0.008912（3/4 則已計價）');
+    expect(report).toMatch(/聊天 +1\/1 .*1,500 tokens/);
+    expect(report).toMatch(/自動剪輯（auto） +2\/3 .*3,000 tokens/);
+    if (target === '--all') expect(report).toMatch(/film +3\/4 .*4,500 tokens/);
+  }
+  expect(chatReport(root, 'home')).not.toContain('自動剪輯');
+});
+
+test('a damaged auto ledger does not hide valid chat or silently reduce the total', () => {
+  const { root, save, codex } = chatFixture();
+  const auto = join(root, 'film', 'auto');
+  mkdirSync(auto, { recursive: true });
+  writeFileSync(join(auto, 'usage.json'), '{}');
+  expect(() => chatReport(root, 'film')).toThrow('無法讀取 film/auto/usage.json');
+  save('film', 's1', [codex]);
+  for (const target of ['film', '--all']) {
+    const report = chatReport(root, target);
+    expect(report).toContain('略過 1 份無法讀取的紀錄（film/auto/usage.json）');
+    expect(report).toMatch(/合計 +1,500/);
+  }
+});
+
 test('unknown costs, damaged files, invalid token counts and an empty archive cannot look like free use', () => {
   const { root, save, usage } = chatFixture();
   expect(chatReport(root, '--all')).toContain('沒有已儲存的回覆');

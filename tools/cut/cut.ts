@@ -167,10 +167,15 @@ export class Cut {
   }
   /** project.json as open() read it, and whether save() may write over a change since (--force) */
   private opened?: { hash: string | null; force: boolean };
-  static async open(dir: string, o: { transcribe?: boolean; log?: (s: string) => void; force?: boolean } = {}) {
+  static async open(dir: string, o: { transcribe?: boolean; log?: (s: string) => void; force?: boolean;
+    /** A visual planner already supplied exact windows and crops. No transcript, beat or face lookup is needed. */
+    preselected?: boolean } = {}) {
     // read in the same tick as inventory()'s own read of project.json, before any analysis awaits
     const opened = { hash: fileHash(dir), force: !!o.force };
-    const inv = await inventory(dir, o);
+    const inv: Inventory = o.preselected ? {
+      id: basename(dir), dir, project: parseProject(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8'))),
+      sources: [], music: [], chapters: [], photoSheets: [], overview: [],
+    } : await inventory(dir, o);
     const c = new Cut(structuredClone(inv.project), inv, dir);
     c.opened = opened;
     // the score-library's and the project's own music styles: beatLen needs their bpm before the music is composed

@@ -1,6 +1,6 @@
 // How many tokens a chat used (toolkit phase 1, spec 2026-10-16-toolkit-phase1 Task 1):
-//   npm run tokens -- <project id | home>        the page chat's thread (replies record their usage since phase 1); home: every home conversation
-//   npm run tokens -- --all                      saved home and project chats, grouped by engine, model and project
+//   npm run tokens -- <project id | home>        project chat and auto edits, or every home conversation
+//   npm run tokens -- --all                      saved chats and auto edits, grouped by source, engine, model and project
 //   npm run tokens -- --session <file.jsonl>     a Claude Code conversation file (~/.claude/projects/<dir>/<session>.jsonl)
 //   npm run tokens -- --subagents <file.jsonl>   that conversation and each subagent it ran (<session>/subagents/agent-*.jsonl), one line each
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -132,7 +132,7 @@ function chatPrices(t: Totals): string[] {
     ...(estimates ? [`依費率估算 ${estimates} 則，共 ${dollars(t.estimated ?? 0)}`] : []),
     ...(priced > estimates ? [`引擎回報 ${priced - estimates} 則，共 ${dollars((t.cost ?? 0) - (t.estimated ?? 0))}`] : []),
     ...(unpriced || missing ? [`${unpriced} 則有用量但未計價，${missing} 則沒有用量紀錄`] : []),
-    '只統計尚未清除的 Tellcut 聊天紀錄，實際收費以帳單為準。',
+    '只統計 Tellcut 目前儲存的紀錄，實際收費以帳單為準。',
   ];
 }
 
@@ -140,13 +140,16 @@ function chatPrices(t: Totals): string[] {
  *  never on the engine currently selected in the UI. */
 export function chatReport(projectsDir: string, target: string): string {
   const all = target === '--all', skipped: string[] = [];
-  const byProject = new Map<string, Message[]>(), byModel = new Map<string, Message[]>();
+  const auto = '自動剪輯（auto）';
+  const files = [['.history/chat/chat.json', '聊天'], ['auto/usage.json', auto]];
+  const byProject = new Map<string, Message[]>(), byModel = new Map<string, Message[]>(), bySource = new Map<string, Message[]>();
   const seen = new Set<string>(), messages: Message[] = [];
   const add = (group: Map<string, Message[]>, key: string, m: Message) => {
     if (!group.has(key)) group.set(key, []);
     group.get(key)!.push(m);
   };
-  const include = (project: string, thread: Thread) => {
+  const include = (project: string, thread: Thread, source = '聊天') => {
+    if (source === auto && !bySource.has(auto)) bySource.set(auto, []);
     thread.messages.forEach((m, index) => {
       if (!isReply(m)) return;
       // During a home-to-project handover both files may briefly contain the same conversation.
@@ -156,6 +159,7 @@ export function chatReport(projectsDir: string, target: string): string {
         seen.add(key);
       }
       messages.push(m);
+      add(bySource, source, m);
       const engine = engineOf(m), label = engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude Code' : engine;
       add(byModel, `${label} · ${m.usage?.model || '模型未記錄'}`, m);
       if (all) add(byProject, project, m);
@@ -166,13 +170,16 @@ export function chatReport(projectsDir: string, target: string): string {
       .filter(d => d.isDirectory() && PROJECT_ID.test(d.name)).map(d => d.name).sort() : [target];
     for (const id of ids) {
       if (!PROJECT_ID.test(id)) throw new Error(`專案名稱不正確 ${id}`);
-      const file = join(projectsDir, id, '.history', 'chat', 'chat.json');
-      if (!existsSync(file)) {
-        if (all) continue;
-        throw new Error(`找不到 ${file}`);
+      // Auto attempts are independent of the editor conversation. Read only the
+      // canonical ledger, never a second copy from a report or an event log.
+      let loaded = false;
+      for (const [relative, source] of files) {
+        const file = join(projectsDir, id, relative);
+        if (!existsSync(file)) continue;
+        try { include(id, readChat(file), source); loaded = true; }
+        catch { skipped.push(id + '/' + relative); }
       }
-      try { include(id, readChat(file)); }
-      catch { if (!all) throw new Error(`無法讀取 ${file}`); skipped.push(id); }
+      if (!all && !loaded) throw new Error(skipped.length ? `無法讀取 ${skipped.join('、')}` : `找不到 ${id} 的聊天或自動剪輯紀錄`);
     }
   }
   if (all || target === 'home') for (const thread of homeThreads(projectsDir, skipped)) include('首頁', thread);
@@ -181,7 +188,8 @@ export function chatReport(projectsDir: string, target: string): string {
     return `${label}  ${t.measured}/${t.replies} 則有用量  ${tokens(t).toLocaleString('en-US')} tokens  ${chatPrice(t)}`;
   })] : [];
   return [...(skipped.length ? [`略過 ${skipped.length} 份無法讀取的紀錄（${skipped.join('、')}），統計可能不完整。`] : []),
-    formatTotals(sumChat({ messages }), 'chat'), ...rows('依引擎與模型', byModel), ...rows('依專案', byProject)].join('\n');
+    formatTotals(sumChat({ messages }), 'chat'), ...(bySource.has(auto) ? rows('依紀錄來源', bySource) : []),
+    ...rows('依引擎與模型', byModel), ...rows('依專案', byProject)].join('\n');
 }
 
 // Replies of a model outside PRICES are left out of the sum. Said before anything else, and in the sum itself: a low sum (US$0.00
