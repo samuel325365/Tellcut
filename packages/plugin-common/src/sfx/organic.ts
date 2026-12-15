@@ -1,4 +1,4 @@
-import { eSmooth, mulberry32 } from '@tellcut/engine';
+import { dbToLin, eSmooth, mulberry32 } from '@tellcut/engine';
 import { normalize, TAU } from './synth.ts';
 
 // Times are in seconds. Give each noisy layer its own random stream so a change
@@ -158,7 +158,8 @@ function chime({ vary, mode, brush }: Voice, at: number, pitch: number, level: n
 
 type Effect = [peak: number, render: (v: Voice, pitch?: number) => void];
 const effects = new Map<string, Effect>([
-  ['shutter', [0.56, shutter]],
+  // Seattle mix C: trim every soft take here so clip and track gains stay independent.
+  ['shutter', [0.56 * dbToLin(-7.5), shutter]],
   ['page', [0.56, v => paper(v, false)]],
   ['slide', [0.56, v => paper(v, true)]],
   ['buzz', [0.43, buzz]],

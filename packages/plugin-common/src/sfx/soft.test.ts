@@ -1,6 +1,6 @@
 import { withDefaults, type SfxType } from '@tellcut/engine';
 import { presetTypes } from '@tellcut/plugins';
-import { commonSfx, renderCash, renderDing, renderPage, renderRecv, renderTyping } from './index.ts';
+import { commonSfx, renderCash, renderDing, renderPage, renderRecv, renderShutter, renderTyping } from './index.ts';
 
 const by = (name: string) => commonSfx.find(s => s.type === `common.${name}`)!;
 const same = (a: Float32Array, b: Float32Array) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -20,7 +20,7 @@ function played(sound: SfxType, sampleRate: number, params: Record<string, unkno
 
 test.each([44100, 48000])('classic audio stays sample-exact when soft playback is interleaved at %i Hz', sr => {
   const cases: [string, Record<string, unknown>, Float32Array][] = [
-    ['page', {}, renderPage(sr)], ['recv', { pitch: 633 }, renderRecv(sr, 633)],
+    ['shutter', {}, renderShutter(sr)], ['page', {}, renderPage(sr)], ['recv', { pitch: 633 }, renderRecv(sr, 633)],
     ['ding', { pitch: 880, step: 4 }, renderDing(sr, 880 * 2 ** (7 / 12))],
     ['typing', { dur: 0.65 }, renderTyping(sr, 0.65)], ['cash', { coins: true }, renderCash(sr, true)],
   ];

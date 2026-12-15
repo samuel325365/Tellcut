@@ -34,7 +34,8 @@ test.each(Object.keys(lengths))('%s keeps the source window, has headroom and va
     expect(a.every((v, i) => Number.isFinite(v) && v === b[i])).toBe(true);
     expect(a.some((v, i) => v !== c[i])).toBe(true);
     const peak = a.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
-    expect(peak).toBeGreaterThan(0.39);
+    if (name === 'shutter') expect(20 * Math.log10(peak / 0.56)).toBeCloseTo(-7.5, 5);
+    else expect(peak).toBeGreaterThan(0.39);
     expect(peak).toBeLessThan(0.62);
     expect(Math.abs(a[0]) + Math.abs(a[a.length - 1])).toBe(0);
     expect(Math.abs(a.reduce((s, v) => s + v, 0) / a.length)).toBeLessThan(0.001);
