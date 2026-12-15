@@ -306,7 +306,7 @@ test('ding and xylo climb a scale one step at a time from their pitch (the root)
   expect([...played('common.ding', { pitch: 1046.5, step: 4 })]).toEqual([...renderDing(SR, 1046.5 * 2 ** (7 / 12))]);
   expect([...played('common.xylo', { pitch: 880, step: 2, scale: 'pentatonic' })]).toEqual([...renderXylo(SR, 880 * 2 ** (4 / 12))]);
   const d = commonSfx.find((s) => s.type === 'common.ding')!;
-  expect(d.params.map((p) => p.key)).toEqual(['pitch', 'step', 'scale']);
+  expect(d.params.map((p) => p.key)).toEqual(['pitch', 'step', 'scale', 'texture', 'take']);
 });
 
 test('the phone and camcorder sounds: in range, the same every time, as long as their duration says, and shaped as named', () => {

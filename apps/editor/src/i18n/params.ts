@@ -2,13 +2,22 @@
 // params.en.ts / params.ja.ts, keyed `<type id>.<param key>`. Only the NAME and its hint are translated here; the words a block starts
 // with are values.ts's, and dropdown options and what the user types never are. Missing: requested language, then English, then the
 // Chinese label split.
-import type { Lang } from '@tellcut/protocol';
+import { HANDLES, type Lang } from '@tellcut/protocol';
 import { getLang } from './lang.ts';
 import { PARAMS_EN } from './params.en.ts';
 import { PARAMS_JA } from './params.ja.ts';
 
 export type ParamText = { name: string; hint?: string };
 export { PARAMS_EN, PARAMS_JA };
+
+// All shared effects offer the same two controls.
+for (const [handle, type] of Object.entries(HANDLES)) {
+  if (!handle.startsWith('SFX-')) continue;
+  PARAMS_EN[type + '.texture'] = { name: 'Tone', hint: 'classic or soft' };
+  PARAMS_EN[type + '.take'] = { name: 'Take for soft tone' };
+  PARAMS_JA[type + '.texture'] = { name: '音色', hint: 'classic 原音／soft 柔らかめ' };
+  PARAMS_JA[type + '.take'] = { name: '柔らかめの演奏バリエーション' };
+}
 
 /** "name（hint）": the name is what comes before the first （, the hint what lies inside it. Only when that （ is closed by the
  * label's very last character; any other shape (two groups, text after the bracket) is all name, no hint. */

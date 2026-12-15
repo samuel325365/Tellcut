@@ -101,7 +101,7 @@ type Bus = { out: AudioNode; verb: AudioNode; noise: AudioBuffer; due?: number }
 // longer sounds again each time took the main thread for a while. Samples, not AudioBuffers (those belong to one context).
 // The most recently used are kept, within a count and a total length.
 const RENDERED = new Map<string, { x: Float32Array; send: number }>(), KEEP = 64, KEEP_SAMPLES = 16_000_000;
-let rendering: string | null = null, kept = 0;
+let rendering: { key: string; shape?: (x: Buf) => Buf } | null = null, kept = 0;
 function keep(key: string, x: Float32Array, send: number) {
   RENDERED.set(key, { x, send }); kept += x.length;
   for (const [k, v] of RENDERED) {
@@ -111,12 +111,16 @@ function keep(key: string, x: Float32Array, send: number) {
 }
 
 /** Makes `s` (whose synth renders its samples and hands them to play once) render each type, parameters and rate once. */
-export function remembered(s: SfxType): SfxType {
-  const render = s.synth;
+export function remembered(s: SfxType, soften: (name: string, sr: number, x: Buf, p: Record<string, any>) => Buf): SfxType {
+  const render = s.synth, name = s.type.split('.')[1];
+  s.params = [...s.params,
+    { key: 'texture', label: '音色（classic 原版／soft 柔和）', type: 'enum', options: ['classic', 'soft'], default: 'classic' },
+    num('take', '柔和版演奏變化', 1, 1, 16, 1),
+  ];
   s.synth = (ctx, bus, at, p) => {
     const key = `${s.type}|${ctx.sampleRate}|${JSON.stringify(Object.keys(p).sort().map((k) => [k, p[k]]))}`, hit = RENDERED.get(key);
     if (hit) { RENDERED.delete(key); RENDERED.set(key, hit); play(ctx, bus, at, hit.x, hit.send); return; }
-    rendering = key;
+    rendering = { key, shape: p.texture === 'soft' ? (x) => soften(name, ctx.sampleRate, x, p) : undefined };
     try { render(ctx, bus, at, p); } finally { rendering = null; }
   };
   return s;
@@ -126,7 +130,11 @@ export function remembered(s: SfxType): SfxType {
  *  after it began; `bus.due` is the real time when `at` was kept at 0) plays from as far in as it got, and not at all once
  *  over: from its start it was heard twice, or late. An export (an offline context at 0, nothing due before 0) is unchanged. */
 export function play(ctx: BaseAudioContext, bus: Bus, at: number, x: Float32Array, send = 0) {
-  if (rendering !== null) { keep(rendering, x, send); rendering = null; }
+  if (rendering) {
+    if (rendering.shape) x = rendering.shape(x);
+    keep(rendering.key, x, send);
+    rendering = null;
+  }
   const due = bus.due ?? at, late = Math.max(0, ctx.currentTime - due);
   if (late >= x.length / ctx.sampleRate) return;
   const buf = ctx.createBuffer(1, x.length, ctx.sampleRate);
