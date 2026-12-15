@@ -13,6 +13,7 @@ import { renderedChecks, type Drawn } from './check/page.ts';
 import { clipBars, letterboxFindings } from './check/letterbox.ts';
 import { plugins } from '@tellcut/plugins';
 import { projectArgOrExit } from './project-arg.ts';
+import { emptyTimeline } from './draft.ts';
 import { parseArgsOrExit } from './args.ts';
 
 /** the project's own music styles (projects/<id>/score/*.js) follow the same rules as its effects */
@@ -39,7 +40,7 @@ const readFx = (f: string) => { const path = resolve(dir, f); return existsSync(
 const typesOf = async (files: string[]) => new Set(files.length ? ((await loadProjectFx(dir, files)).plugin.items ?? []).map((t) => t.type) : []);
 const canvasTypes = await typesOf(canvasFxFiles(p.meta.fx ?? [], readFx)), reportTypes = await typesOf(canvasFxFiles(p.meta.fx ?? [], readFx, reportsCanvasText));
 // the model layer again once the page layer has measured what the fx drew (its first-second and reading-time rules use it)
-const model = (drawn?: Drawn) => modelChecks(p, { exists: (path) => existsSync(resolve(dir, path)), transcripts, knownFonts, params: (t) => registry.item(t)?.params, canvasText: (t) => canvasTypes.has(t), reportsText: (t) => reportTypes.has(t), drawn });
+const model = (drawn?: Drawn) => modelChecks(p, { exists: (path) => existsSync(resolve(dir, path)), transcripts, knownFonts, registry, params: (t) => registry.item(t)?.params, canvasText: (t) => canvasTypes.has(t), reportsText: (t) => reportTypes.has(t), drawn });
 const modelFindings = model();
 let findings: Finding[] = [...fx.errors.map((e): Finding => ({ level: 'error', msg: `fx 載入失敗 ${e.path}：${e.message}` })), ...fx.warnings.map((w): Finding => ({ level: 'warn', msg: `fx ${w.path}：${w.message}` })), ...fxChecks(Object.fromEntries([...(p.meta.fx ?? []), ...projectStyleFiles(dir)].filter((f) => existsSync(join(dir, f))).map((f) => [f, readFileSync(join(dir, f), 'utf8')]))), ...fxParamTypeChecks([...(fx.plugin.items ?? []), ...(fx.plugin.sfx ?? [])]), ...modelFindings, ...noTranscript(p, { exists: (path) => existsSync(resolve(dir, path)), transcripts }), ...outsideFiles(p, dir, TELLCUT_ROOT)];
 // the length and ratio of the preset the project was made from (where the server reads presets from)
@@ -53,7 +54,8 @@ findings.push(...transitionNotes(p));
 findings.push(...windowNotes(p));
 findings.push(...fadeOutNotes(p));
 // the pictures below come from the built player: an old build would check code that is not the code anymore
-let stale = args.has('--quick') ? null : playerBuildStale();   // --quick renders nothing, so an old build does not matter
+const quick = args.has('--quick') || emptyTimeline(p);
+let stale = quick ? null : playerBuildStale();
 if (stale) {
   // built here (a few seconds): the page chat may not run build:player, and being told to was no use to it (build:player goes
   // the same way, beside the build in use and under the same lock)
@@ -62,7 +64,7 @@ if (stale) {
 }
 if (stale) findings.unshift({ level: 'error', msg: stale });
 let sheet: string | undefined;
-const skip = pageLayerSkip({ quick: args.has('--quick'), offline: findings.some(isOffline), stale });
+const skip = pageLayerSkip({ quick, offline: findings.some(isOffline), stale });
 if (skip) console.error(skip);
 if (skip === null) {
   // the footage's own black bars on screen (read off the analysis proxies)

@@ -11,6 +11,6 @@ const vitest = (group) => spawnSync(process.execPath, [join(root, 'node_modules/
   { cwd: root, stdio: 'inherit' }).status ?? 1;
 
 const fast = vitest(['--project', 'fast']);
-const browser = vitest(['--project', 'browser']);
+const browser = vitest(['--project', 'browser', '--project', 'golden']);
 if (fast || browser) console.error(`\nnpm test: ${[fast && 'fast', browser && 'browser'].filter(Boolean).join(' and ')} failed`);
 process.exit(fast || browser);

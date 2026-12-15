@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveTimes, type Project, type Registry, type Transcript } from '@tellcut/engine';
 import { ffmpeg, inFile, ocrProvider, oneImage, photoSheet, pyJson, timecode1, withProjectPage, type OcrLine, type OcrProvider, type PageSession } from '@tellcut/media-node';
-import type { Finding } from './rules.ts';
+import { isCaption, type Finding } from './rules.ts';
 import { burnedChecks } from './burned.ts';
 import { leakFindings, leakProbes, leakUnchecked, type LeakProbe } from './leak.ts';
 import { STRAY_MAX, strayFindings, strayPlan, videoOnly } from './stray.ts';
@@ -51,7 +51,7 @@ export async function renderedChecks(o: { dir: string; project: Project; registr
     // a slice at a time: a long film's whole mix (and its samples as floats) took gigabytes
     let audio = undefined as AudioCheck | undefined;
     await s.pcm((b, f) => (audio ??= new AudioCheck(f.channels, f.sampleRate)).pcm(b));
-    const captions = new Set(p.tracks.flatMap((t) => (t.items as Array<{ id: string; type?: string }>).filter((i) => /^(core|common)\.caption$/.test(i.type ?? '')).map((i) => i.id)));
+    const captions = new Set(p.tracks.flatMap((t) => (t.items as Array<{ id: string; type?: string }>).filter((i) => i.type && isCaption(i.type, o.registry)).map((i) => i.id)));
     const findings = [...findings0, ...layoutChecks(samples, { W: p.meta.width, H: p.meta.height, spans: times, settled: settledWindows(p, times, params) }), ...captionSizeChecks(samples, { W: p.meta.width, H: p.meta.height, captions }), ...canvasSizeChecks(samples, { W: p.meta.width, H: p.meta.height }), ...burnedChecks(p, o.burned ?? {}, samples), ...(audio?.done() ?? [])];
     // an old sheet left from an earlier --sheet run reads as this film (a review mistook one for the current cut): gone
     const drawn = drawnText(samples);

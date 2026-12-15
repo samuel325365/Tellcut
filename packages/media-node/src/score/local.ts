@@ -9,6 +9,7 @@ import { TELLCUT_ROOT } from '../paths.ts';
 import { composeEvents, STYLES, type Style } from './styles.ts';
 import { rng } from './synth.ts';
 import { parseKey } from './theory.ts';
+import { maskJavaScript } from '../js-source.ts';
 
 export const SCORE_LIBRARY = join(TELLCUT_ROOT, 'score-library');
 export const projectStyleDir = (dir: string) => join(dir, 'score');
@@ -32,6 +33,10 @@ function problem(s: any, taken: Set<string>): string | undefined {
 /** Same seed, same notes: a build that uses chance other than ctx.rng (or the clock) gives itself away here. */
 function determinismProblem(s: Style): string | undefined {
   try {
+    // A coin flip may produce the same pattern twice. Catch direct calls even in a rarely played section.
+    // Keep comparing rendered events as well, since a helper can introduce randomness indirectly.
+    if (/\bMath\s*\.\s*random\s*\(/.test(maskJavaScript(Function.prototype.toString.call(s.build), true)))
+      return `${s.id} 的 build 使用 Math.random，請用 ctx.rng 取隨機`;
     const once = () => JSON.stringify(composeEvents(s, { bpm: s.defaults.bpm, key: s.defaults.key, bars: 8, rng: rng(11) }));
     const a = once(), b = once();
     if (a !== b) return `${s.id} 同一個 seed 兩次產生的音符不一樣：build 裡只能用 ctx.rng 取隨機`;

@@ -7,13 +7,14 @@ import { renameRetry } from '../fsutil.ts';
 import { loadProjectFx, RELATIVE_IMPORT as IMPORT } from '../fx.ts';
 import { loadStyles, SCORE_LIBRARY } from '../score/local.ts';
 import { STYLES } from '../score/styles.ts';
+import { arrangementKey, equivalentPreset, styleGroups } from './dedup.ts';
 import { blockDir, blocksDir, dropBlockDir, LibraryError, linksFile, listLibrary, lockedError, readBlock, readLinks, removeStyleFiles, slugFor, stylesDir, swapDir, versionOf, writeBlockEntry, writeJsonFile, writeStyleEntry,
   type BlockEntry, type LibraryFrom, type LibraryType, type StyleEntry } from './store.ts';
 
 export type OnConflict = 'replace' | 'keep-both';
 export interface SaveBlockInput { root: string; projectDir: string; projectId: string; file: string;
   names?: Record<string, Partial<Omit<LibraryType, 'type'>>>; onConflict?: OnConflict }
-export type SaveResult = { entry: BlockEntry; skipped: string[] } | { conflict: { slug: string; name: string; types: string[] } };
+export type SaveResult = { entry: BlockEntry; skipped: string[] } | { conflict: { slug: string; name: string; types: string[]; equivalent?: string } };
 
 const MEDIA = /['"](media\/[^'"\n]+)['"]/g;
 const COMPUTED = /`[^`]*media\/[^`]*\$\{[^`]*`/g;
@@ -125,6 +126,10 @@ export async function saveBlock(i: SaveBlockInput): Promise<SaveResult> {
   const mine = base ?? lib.blocks.find((e) => sameFrom(e.from, { project: i.projectId, file: i.file }));
   const from: LibraryFrom = mine?.from ?? { project: i.projectId, file: i.file };
   const others = lib.blocks.filter((e) => e !== mine && e.types.some((t) => ids.includes(t.type))), hit = mine ? [mine, ...others] : others;
+  if (!others.length && !mine && i.onConflict !== 'keep-both') {
+    const same = await equivalentPreset(i.root, lib.blocks, loaded.plugin);
+    if (same) return { conflict: same };
+  }
   const renames = new Map<string, string>();
   let slug = mine?.slug, drop = mine ? [mine] : [];
   if (others.length) {
@@ -139,7 +144,8 @@ export async function saveBlock(i: SaveBlockInput): Promise<SaveResult> {
   const types: LibraryType[] = items.map((t) => {
     const n = i.names?.[t.type] ?? {}, type = renames.get(t.type) ?? t.type, had = mine?.types.find((x) => x.type === type);
     const category = n.category ?? had?.category ?? t.category;
-    return { type, name: n.name?.trim() || had?.name || t.label, desc: (n.desc ?? had?.desc ?? t.doc ?? '').trim(), ...(category ? { category } : {}) };
+    return { type, name: n.name?.trim() || had?.name || t.label, desc: (n.desc ?? had?.desc ?? t.doc ?? '').trim(),
+      ...(category ? { category } : {}), ...(t.presetOf ? { presetOf: t.presetOf } : {}) };
   });
   const taken = new Set(lib.blocks.filter((e) => !drop.includes(e)).map((e) => e.slug));
   slug ??= slugFor(types[0].name, types[0].type.replace(/^fx\./, ''), taken);
@@ -161,7 +167,8 @@ export async function saveBlock(i: SaveBlockInput): Promise<SaveResult> {
     }
     // a copy's save keeps the theme its entry has (that of the project in `from`), as it keeps `from`
     const theme = base ? base.theme : projectMeta(i.projectDir).theme;
-    const entry: BlockEntry = { slug, types, main: at(main), files, from, savedAt: new Date().toISOString(), version: versionOf(stage, files),
+    const tags = (mine ?? drop[0])?.tags;
+    const entry: BlockEntry = { slug, types, main: at(main), files, from, savedAt: new Date().toISOString(), version: versionOf(stage, files), ...(tags ? { tags } : {}),
       ...(theme ? { theme } : {}) };
     // the entry is complete in its folder before it goes in place; the one it replaces is removed only after (final review I3)
     const { slug: _s, ...rest } = entry;
@@ -174,7 +181,7 @@ export async function saveBlock(i: SaveBlockInput): Promise<SaveResult> {
 }
 
 export async function saveStyle(i: { root: string; projectDir: string; projectId: string; id: string; name?: string; desc?: string; onConflict?: OnConflict }):
-  Promise<{ entry: StyleEntry } | { conflict: { slug: string; name: string } }> {
+  Promise<{ entry: StyleEntry } | { conflict: { slug: string; name: string; equivalent?: string } }> {
   const own = await loadStyles([join(i.projectDir, 'score')]), s = own.styles[i.id];
   if (!s) throw new LibraryError('library.noStyle', `專案裡沒有配樂風格 ${i.id}`, { id: i.id });
   const file = posix.join('score', toPosix(relative(join(i.projectDir, 'score'), s.file)));
@@ -182,6 +189,10 @@ export async function saveStyle(i: { root: string; projectDir: string; projectId
   // the same file saved again is an update, matched by where it came from as blocks are: a style renamed in the project since
   // (its id changed, its file not) once became a second entry beside its old one
   const lib = listLibrary(i.root), mine = lib.styles.find((e) => sameFrom(e.from, from)), hit = lib.styles.find((e) => e !== mine && e.id === i.id);
+  if (!mine && !hit && i.onConflict !== 'keep-both') {
+    const same = (await styleGroups(i.root, lib.styles)).get(arrangementKey(s))?.[0];
+    if (same) return { conflict: { slug: same.entry?.slug ?? same.style.id, name: same.entry?.name ?? same.style.label, equivalent: same.style.id } };
+  }
   let id = i.id, slug = mine?.slug, drop: StyleEntry[] = mine ? [mine] : [];
   if (hit) {
     if (!i.onConflict) return { conflict: { slug: hit.slug, name: hit.name } };
@@ -203,7 +214,8 @@ export async function saveStyle(i: { root: string; projectDir: string; projectId
   const tmp = join(stylesDir(i.root), `${slug}.js.${process.pid}.tmp`);
   try { writeFileSync(tmp, text); renameRetry(tmp, join(stylesDir(i.root), `${slug}.js`)); }
   catch (e) { rmSync(tmp, { force: true }); throw lockedError(e, slug); }
-  const entry: StyleEntry = { slug, id, name: i.name?.trim() || s.label, desc: (i.desc ?? s.doc ?? '').trim(), from, savedAt: new Date().toISOString(),
+  const tags = (mine ?? drop[0])?.tags;
+  const entry: StyleEntry = { slug, id, name: i.name?.trim() || s.label, desc: (i.desc ?? s.doc ?? '').trim(), from, savedAt: new Date().toISOString(), ...(tags ? { tags } : {}),
     version: versionOf(stylesDir(i.root), [`${slug}.js`]) };
   writeStyleEntry(i.root, entry);
   for (const d of drop) if (d.slug !== slug) removeStyleFiles(i.root, d.slug);
@@ -220,7 +232,10 @@ export async function refreshBlock(root: string, slug: string, check?: (files: s
   if (loaded.errors.length) throw new LibraryError('library.loadFailed', `${e.main} 載入失敗：${loaded.errors[0].message}`, { file: e.main });
   const items = loaded.plugin.items ?? [];
   if (!items.length) throw new LibraryError('library.noBlocks', `${e.main} 裡沒有積木`, { file: e.main });
-  const types = items.map((t): LibraryType => e.types.find((x) => x.type === t.type) ?? { type: t.type, name: t.label, desc: t.doc ?? '', ...(t.category ? { category: t.category } : {}) });
+  const types = items.map((t): LibraryType => {
+    const { presetOf: _old, ...old } = e.types.find((x) => x.type === t.type) ?? { type: t.type, name: t.label, desc: t.doc ?? '', category: t.category };
+    return { ...old, ...(t.presetOf ? { presetOf: t.presetOf } : {}) };
+  });
   const { files } = collectFiles(dir, e.main);
   await check?.(files);
   const next: BlockEntry = { ...e, types, files, version: versionOf(dir, files) };
@@ -230,7 +245,7 @@ export async function refreshBlock(root: string, slug: string, check?: (files: s
 
 /** what saveBlock would do, written nowhere (the save dialog's "saved along with it" lines): the files, what cannot be
  *  followed, the module's other blocks (`type` aside) and the entry it would run into */
-export async function previewBlock(i: SaveBlockInput & { type?: string }): Promise<{ files: string[]; skipped: string[]; group: string[]; conflict: { slug: string; name: string; types: string[] } | null }> {
+export async function previewBlock(i: SaveBlockInput & { type?: string }): Promise<{ files: string[]; skipped: string[]; group: string[]; conflict: { slug: string; name: string; types: string[]; equivalent?: string } | null }> {
   const loaded = await loadProjectFx(i.projectDir, [i.file]);
   if (loaded.errors.length) throw new LibraryError('library.loadFailed', `${i.file} 載入失敗：${loaded.errors[0].message}`, { file: i.file });
   // the files as saveBlock gathers and names them: a copy's _entry.js followed to its module, its fx/lib/<slug>/ paths back at fx/
@@ -239,6 +254,7 @@ export async function previewBlock(i: SaveBlockInput & { type?: string }): Promi
   const from: LibraryFrom = { project: i.projectId, file: i.file }, lib = listLibrary(i.root).blocks;
   const base = copiedEntry(lib, i.projectDir, main, ids);   // saveBlock's update of the entry it is a copy of
   const hit = lib.find((e) => e !== base && !sameFrom(e.from, from) && e.types.some((t) => ids.includes(t.type)));
+  const same = !hit && !base && !lib.some(e => sameFrom(e.from, from)) ? await equivalentPreset(i.root, lib, loaded.plugin) : undefined;
   return { files, skipped, group: ids.filter((x) => x !== i.type),
-    conflict: hit ? { slug: hit.slug, name: hit.types[0]?.name ?? hit.slug, types: ids.filter((x) => hit.types.some((t) => t.type === x)) } : null };
+    conflict: hit ? { slug: hit.slug, name: hit.types[0]?.name ?? hit.slug, types: ids.filter((x) => hit.types.some((t) => t.type === x)) } : same ?? null };
 }

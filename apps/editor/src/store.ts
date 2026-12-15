@@ -96,6 +96,10 @@ export interface EditorState {
 /** the save dialog of "Save to My blocks": a block (target: its type) or a music style (target: its id); preview: what would be saved
  *  with it (blocks only); conflict: the name of the entry it runs into, until the user picks replace or keep both */
 export interface SaveDialog { kind: 'block' | 'style'; target: string; name: string; desc: string; category: string; generalize: boolean;
+  /** A selected common.* item, including edits that have not reached project.json yet. */
+  presetParams?: Record<string, unknown>;
+  /** A similar preset or arrangement has a different ID. It can be retained, never replaced here. */
+  equivalent?: string;
   preview: LibrarySavePreview | null; conflict: string | null; busy: boolean; error: string }
 /** templateThumbs: the built-in caption and title templates' pictures (id → the gallery's thumbnail), fetched once the panel shows */
 export interface LibraryState { index: LibraryIndex | null; project: ProjectLibraryInfo | null; saving: SaveDialog | null; toast: { name: string } | null; templateThumbs: Record<TemplateKind, Record<string, string>> | null;

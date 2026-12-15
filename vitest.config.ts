@@ -1,13 +1,10 @@
-// Two groups of tests (review B3): `fast` needs no browser; `browser` drives Chrome (exports, check's page layer, golden
-// stills, the editor e2e tests) and runs at most two files at a time — many Chromes at once made the whole run slow and flaky.
-//   npm test                 both groups, one after the other (tools/test-all.mjs)
-//   npm run test:fast        the quick feedback loop, without Chrome
-//   npm run test:browser     only the Chrome tests
-// The limit of two is the browser group's own maxWorkers, which vitest 4 honours per project as long as the group has a
-// sequence.groupOrder of its own (a later one: the fast files finish first); so a bare `npx vitest run` keeps to it too. (Under
-// vitest 2 a run had one pool sized by the root config, and the limit had to be --maxWorkers 2 on a run of its own.)
+// Fast needs no browser. Browser runs two files at a time. Golden draws several cases in one
+// Chrome and runs last, avoiding contention with the editor and export tests.
+// Each project needs a separate groupOrder for Vitest 4 to honour its worker limit.
 import { configDefaults, defineConfig } from 'vitest/config';
+import { availableParallelism } from 'node:os';
 
+const GOLDEN_TESTS = ['packages/plugin-common/golden/golden.test.ts'];
 export const BROWSER_TESTS = [
   'apps/editor/src/*.e2e.test.ts',
   'apps/server/src/export.test.ts',
@@ -15,7 +12,7 @@ export const BROWSER_TESTS = [
   'packages/media-node/src/library/*.e2e.test.ts',
   'packages/media-node/src/shapes.test.ts',
   'packages/media-node/src/transitions.test.ts',
-  'packages/plugin-common/golden/golden.test.ts',
+  ...GOLDEN_TESTS,
   'tools/check/page.test.ts',
   'tools/render.test.ts',
   'tools/site.test.ts',
@@ -42,10 +39,14 @@ export default defineConfig({
   test: {
     // each project spells out its options rather than `extends: true`, which would add the root's include to the browser group's
     projects: [
-      { esbuild, test: { ...shared, name: 'fast', exclude: [...shared.exclude, ...BROWSER_TESTS] } },
+      { esbuild, test: { ...shared, name: 'fast', exclude: [...shared.exclude, ...BROWSER_TESTS],
+        // Windows workers also launch media tools. Leave room for those children to start within Vitest's deadline.
+        ...(process.platform === 'win32' && { maxWorkers: Math.min(4, availableParallelism()) }) } },
       // the browser group runs the built player and editor: tools/test-builds.ts stops it when either build is missing or stale
-      { esbuild, test: { ...shared, name: 'browser', include: BROWSER_TESTS, globalSetup: [...shared.globalSetup, 'tools/test-builds.ts'],
+      { esbuild, test: { ...shared, name: 'browser', include: BROWSER_TESTS, exclude: [...shared.exclude, ...GOLDEN_TESTS], globalSetup: [...shared.globalSetup, 'tools/test-builds.ts'],
         maxWorkers: 2, sequence: { groupOrder: 1 } } },
+      { esbuild, test: { ...shared, name: 'golden', include: GOLDEN_TESTS, globalSetup: [...shared.globalSetup, 'tools/test-builds.ts'],
+        maxWorkers: 1, sequence: { groupOrder: 2 } } },
     ],
   },
 });

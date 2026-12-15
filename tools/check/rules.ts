@@ -1,17 +1,19 @@
 // The model layer of `npm run check` (toolkit phase 1, spec 2026-10-16-toolkit-phase1 Task 4): what the project file alone
 // tells (parseProject already refuses items that end before they start) — offline material, black frames, items past the end, empty text, music stopping early, captions vs speech.
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'node:path';
-import { allItems, badParamTypes, ENDING_SLACK, envelopeAt, isNamedShape, isShaped, OLD_BLOCKS, OLD_TEXT, overlapPairs, PARAM_TYPES, resolveTimes, soundFiles, transitionFallbacks, type ParamDef, type Project, type TextShape, type Transcript, type VideoItem } from '@tellcut/engine';
-import { RELATIVE_IMPORT, timecode1 } from '@tellcut/media-node';
+import { allItems, badParamTypes, ENDING_SLACK, envelopeAt, isNamedShape, isShaped, OLD_BLOCKS, OLD_TEXT, overlapPairs, PARAM_TYPES, resolveTimes, soundFiles, transitionFallbacks, unknownSounds, type ParamDef, type Project, type Registry, type TextShape, type Transcript, type VideoItem } from '@tellcut/engine';
+import { maskJavaScript, RELATIVE_IMPORT, timecode1 } from '@tellcut/media-node';
 import { flatlayClip, PANEL_FRAME, parseFly, templateOf, titleTemplateOf } from '@tellcut/plugin-common';
 import { readFly } from '../../packages/plugin-common/src/flatlay.ts';
 import { parseObjects } from '../../packages/plugin-common/src/flatlay/objects.ts';
 import { heardSpeech, playingSounds, untranscribed } from '../cut/mix.ts';
+import { emptyTimeline } from '../draft.ts';
 
 export type Level = 'error' | 'warn' | 'note';
 export interface Finding { level: Level; t?: [number, number]; ids?: string[]; msg: string; /** 'offline': material the page layer needs is missing (report.ts isOffline) */ code?: 'offline' }
 export interface ModelInput {
   exists(path: string): boolean; transcripts: Record<string, Transcript | null>;
+  registry?: Pick<Registry, 'item' | 'sfx'>;
   /** font families the registered plugins bring along (toolkit phase 2b: theme fonts outside them are not downloaded) */ knownFonts?: string[];
   /** a block's declared params (the registry, with the project's fx): which of an fx's params are words */ params?: (type: string) => ParamDef[] | undefined;
   /** the block may draw letters on a canvas (a project fx whose code calls fillText): check cannot see them */ canvasText?: (type: string) => boolean;
@@ -60,7 +62,14 @@ export function similarity(a: string, b: string): number {
 /** untimed findings first, then by start time (stable) */
 export const byTime = (f: Finding[]) => [...f].sort((a, b) => (a.t ? a.t[0] : -Infinity) - (b.t ? b.t[0] : -Infinity));
 
+export function isCaption(type: string, registry?: Pick<Registry, 'item'>): boolean {
+  if (type === 'common.caption' || type === 'core.caption') return true;
+  const def = registry?.item(type);
+  return def?.presetOf === 'common.caption' || def?.category === 'caption';
+}
+
 export function modelChecks(p: Project, o: ModelInput): Finding[] {
+  if (emptyTimeline(p)) return [{ level: 'warn', msg: '空白草稿，時間軸尚無項目。批次輸出會略過，請先加入片段再驗收。' }];
   const out: Finding[] = [], times = resolveTimes(p), frame = 1 / p.meta.fps, D = p.meta.duration;
   const span = (id: string): [number, number] => { const t = times.get(id)!; return [r3(t.start), r3(t.end)]; };
 
@@ -73,6 +82,9 @@ export function modelChecks(p: Project, o: ModelInput): Finding[] {
   for (const id of used.sources) { const s = p.sources[id]; if (s && !o.exists(s.path)) out.push({ level: 'error', code: 'offline', msg: `素材離線：${id}（${s.path}）` }); }
   for (const id of used.media) { const m = p.media[id]; if (m && !o.exists(m.path)) out.push({ level: 'error', code: 'offline', msg: `音樂離線：${id}（${m.path}）` }); }
   for (const path of soundFiles(p)) if (!o.exists(path)) out.push({ level: 'error', code: 'offline', msg: `音效檔離線：${path}` });
+  if (o.registry) for (const it of unknownSounds(p, o.registry)) {
+    out.push({ level: 'error', t: span(it.id), ids: [it.id], msg: `音效未註冊：${it.type}（${it.id}）。請載入對應的積木，或用 catalog 查詢可用音效` });
+  }
 
   // black frames: what no picture covers. A title or end card over the background is a choice (it counts as picture);
   // other layers over a gap (grain, a flash, a caption) are not a picture: such a gap is asked about instead of passed.
@@ -89,7 +101,14 @@ export function modelChecks(p: Project, o: ModelInput): Finding[] {
     const backing = titleParam(it, 'backing', 'none');
     return SOLID_BACKINGS.has(backing) || (!OVER_PICTURE_BACKINGS.has(backing) && CARD_LAYOUTS.has(titleParam(it, 'layout', 'center')));
   };
-  const isCard = (it: { type: string; params?: Record<string, unknown> }) => CARDS.has(it.type) || (it.type === 'common.heading' && titleCard(it));
+  const isCard = (it: { type: string; params?: Record<string, unknown> }) => {
+    const def = o.registry?.item(it.type), type = def?.presetOf ?? it.type;
+    if (CARDS.has(type)) return true;
+    if (type !== 'common.heading') return false;
+    if (!def?.presetOf) return titleCard(it);
+    const defaults = Object.fromEntries(def.params.map(d => [d.key, d.default]));
+    return titleCard({ params: { ...defaults, ...it.params } });
+  };
   const pics = [...visible.filter((t) => t.kind === 'video' || t.kind === 'scene').flatMap((t) => t.items as any[]), ...overlays.filter(isCard)]
     .map((it) => ({ id: it.id, s: span(it.id) })).filter((x) => x.s[1] > x.s[0]).sort((a, b) => a.s[0] - b.s[0]);
   let reach = 0, last: string | null = null;
@@ -133,7 +152,7 @@ export function modelChecks(p: Project, o: ModelInput): Finding[] {
   // only a caption that says what is heard nearby is a speech caption; narration (words nobody says) is not timed
   const captions = p.tracks.filter((t) => (t.kind === 'overlay' || t.kind === 'scene') && !t.muted).flatMap((t) => t.items as any[])   // a hidden track shows nothing
     // the plain caption and the toolkit's (recipes and the page chat use common.caption); its 【】{} marks are not words
-    .filter((it) => /^(core|common)\.caption$/.test(it.type) && typeof it.params?.text === 'string')
+    .filter((it) => isCaption(it.type, o.registry) && typeof it.params?.text === 'string')
     .map((it) => ({ id: it.id, t: span(it.id), text: String(it.params.text).replace(/[【】{}]/g, '') }));
   const matched = new Set<(typeof heard)[number]>();
   for (const c of captions) {
@@ -242,7 +261,7 @@ export function modelChecks(p: Project, o: ModelInput): Finding[] {
   }
   // a word card (not a caption: those follow the speech) shorter than it takes to read: Chinese ≈ 9 characters a second, Latin ≈ 17
   for (const { it, s } of shown) {
-    if (/^(core|common)\.caption$/.test(it.type)) continue;
+    if (isCaption(it.type, o.registry)) continue;
     const words = wordsOf(it).replace(/[\s\p{P}\p{S}]/gu, ''), cjk = [...words].filter((ch) => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(ch)).length;
     if (!words) continue;
     const need = 0.4 + cjk / 9 + ([...words].length - cjk) / 17, dur = s[1] - s[0];
@@ -481,74 +500,6 @@ const BANNED: Array<[RegExp, string]> = [
   [/\b(?:crypto|getRandomValues|randomUUID)\b/, 'crypto'],
 ];
 
-/** what may come right before a regex literal (anything else before a slash makes it a division) */
-const BEFORE_REGEX = new Set([...'(,=:[!&|?{};+-*%<>~^']);
-const REGEX_AFTER_WORD = /(?:^|[^\w$.])(?:return|typeof|case|do|else|in|of|void|yield|await|delete|new|instanceof|throw)$/;
-/** the end of the regex literal starting at `i` (past its flags), or -1 when it is not one (the line ends first) */
-function regexEnd(src: string, i: number): number {
-  let cls = false;
-  for (let j = i + 1; j < src.length && src[j] !== '\n'; j++) {
-    const c = src[j];
-    if (c === '\\') j++;
-    else if (cls) cls = c !== ']';
-    else if (c === '[') cls = true;
-    else if (c === '/') { j++; while (j < src.length && /[a-z]/i.test(src[j])) j++; return j; }
-  }
-  return -1;
-}
-
-/** `src` with comments (and optionally the inside of strings and regex literals) blanked to spaces, so line numbers stay.
- *  A regex literal is told from a division by what comes before it: a quote or a slash inside one (/'/g) used to open a
- *  "string" or a comment that blanked the rest of the file, and the banned calls after it went unreported. A template literal's
- *  ${…} is code, read like the rest (templates nested in it included): `${Math.random()}` used to be blanked with its string. */
-function blank(src: string, strings: boolean): string {
-  let out = '', i = 0;
-  const keep = (s: string) => s.replace(/[^\n]/g, ' ');
-  const regexHere = () => {
-    let k = out.length - 1;
-    while (k >= 0 && /\s/.test(out[k])) k--;
-    return k < 0 || BEFORE_REGEX.has(out[k]) || REGEX_AFTER_WORD.test(out.slice(Math.max(0, k - 11), k + 1));
-  };
-  /** code up to the end, or (`inner`: a template's ${…}) up to the brace that closes it, left at that brace */
-  const code = (inner: boolean) => {
-    let depth = 0;
-    while (i < src.length) {
-      const c = src[i], n = src[i + 1];
-      let e = -1;
-      if (inner && c === '}' && depth === 0) return;
-      if (c === '/' && n !== '/' && n !== '*' && regexHere() && (e = regexEnd(src, i)) > 0) {
-        const body = src.slice(i, e), close = body.lastIndexOf('/');
-        out += strings ? '/' + keep(body.slice(1, close)) + body.slice(close) : body;
-        i = e;
-      } else if (c === '/' && n === '/') { const e = src.indexOf('\n', i); const j = e < 0 ? src.length : e; out += keep(src.slice(i, j)); i = j; }
-      else if (c === '/' && n === '*') { const e = src.indexOf('*/', i + 2); const j = e < 0 ? src.length : e + 2; out += keep(src.slice(i, j)); i = j; }
-      else if (c === '"' || c === "'") {
-        let j = i + 1;
-        while (j < src.length && src[j] !== c) j += src[j] === '\\' ? 2 : 1;
-        j = Math.min(j + 1, src.length);
-        out += strings ? c + keep(src.slice(i + 1, j - 1)) + c : src.slice(i, j);
-        i = j;
-      } else if (c === '`') template();
-      else { if (c === '{') depth++; else if (c === '}') depth--; out += c; i++; }
-    }
-  };
-  /** a template literal from its opening backquote: the text blanked (when `strings`), each ${…} read as code */
-  const template = () => {
-    out += '`'; i++;
-    while (i < src.length && src[i] !== '`') {
-      if (src[i] === '\\') { const s = src.slice(i, i + 2); out += strings ? keep(s) : s; i += s.length; }
-      else if (src[i] === '$' && src[i + 1] === '{') {
-        out += '${'; i += 2;
-        code(true);
-        if (i < src.length) { out += '}'; i++; }
-      } else { out += strings ? keep(src[i]) : src[i]; i++; }
-    }
-    if (i < src.length) { out += '`'; i++; }
-  };
-  code(false);
-  return out;
-}
-
 /** `import 'x'`, `import('x'`, `import a, { b,⏎ c } from 'x'`, `export * from 'x'`, `export { a } from 'x'` at the start of a line */
 const IMPORT = /^[ \t]*(?:import\s*(?:\(\s*|[\w$\s{},*]*?\bfrom\s*)?|export\s*(?:\*(?:\s*as\s+[\w$]+)?|\{[\w$\s,]*\})\s*from\s*)['"]([^'"]+)['"]/gm;
 
@@ -557,9 +508,9 @@ const CANVAS_TEXT = /\.(fillText|strokeText)\s*\(/;
 /** a call that reports those letters to check (ItemCtx.reportText) */
 const REPORT_TEXT = /\.reportText\s*\(/;
 /** an fx source draws letters on a canvas (comments and strings do not count) */
-export const drawsCanvasText = (src: string) => CANVAS_TEXT.test(blank(src, true));
+export const drawsCanvasText = (src: string) => CANVAS_TEXT.test(maskJavaScript(src, true));
 /** an fx source reports the letters it draws (ctx.reportText) */
-export const reportsCanvasText = (src: string) => REPORT_TEXT.test(blank(src, true));
+export const reportsCanvasText = (src: string) => REPORT_TEXT.test(maskJavaScript(src, true));
 /** The fx modules (meta.fx paths) that draw letters on a canvas, in their own code or in a helper they import (a library copy's
  *  _entry.js only re-exports): their blocks are the ones check cannot read the words of unless they report them. `read`: a project
  *  file's text, or null. `test`: what to look for instead (reportsCanvasText: the modules that report). */
@@ -570,7 +521,7 @@ export function canvasFxFiles(paths: string[], read: (path: string) => string | 
     memo.set(path, false);                                                    // an import cycle reads as not drawing
     const src = read(path);
     if (src === null) return false;
-    const hit = test(src) || [...blank(src, false).matchAll(RELATIVE_IMPORT)]
+    const hit = test(src) || [...maskJavaScript(src, false).matchAll(RELATIVE_IMPORT)]
       .some((m) => draws(normalize(join(dirname(path), m[1].split('?')[0])).split('\\').join('/')));
     memo.set(path, hit);
     return hit;
@@ -593,7 +544,7 @@ export function fxParamTypeChecks(types: ReadonlyArray<{ type: string; params?: 
 export function fxChecks(sources: Record<string, string>): Finding[] {
   const out: Finding[] = [];
   for (const [path, src] of Object.entries(sources)) {
-    const noComments = blank(src, false), noStrings = blank(src, true).split('\n');
+    const noComments = maskJavaScript(src, false), noStrings = maskJavaScript(src, true).split('\n');
     // an import (or a re-export) may run over several lines: read in the whole text, reported at the line it starts on
     for (const m of noComments.matchAll(IMPORT)) {
       const line = noComments.slice(0, m.index + m[0].search(/\S/)).split('\n').length;

@@ -128,14 +128,14 @@ test("the page's language goes to Claude with every message", async () => {
 
 test('one reply at a time; a page that comes back attaches; stop keeps what was said and the next message resumes', async () => {
   const base = BASE;
-  const first = fetch(`${base}/api/chat/home/messages`, post({ text: '慢慢說' }));
-  await new Promise((r) => setTimeout(r, 400));
+  // The server writes headers with the first streamed event. Process startup can take longer than 400 ms.
+  const first = await fetch(`${base}/api/chat/home/messages`, post({ text: '慢慢說' }));
   const busy = await fetch(`${base}/api/chat/home/messages`, post({ text: 'x' }));
   // the page words it in its own language from the code (the Chinese stays for the command line)
   expect([busy.status, await busy.json()]).toEqual([409, { error: '還在回覆中', code: 'chat.busy' }]);
-  const att = fetch(`${base}/api/chat/home/stream`);
+  const att = await fetch(`${base}/api/chat/home/stream`);
   expect((await fetch(`${base}/api/chat/home/stop`, post({}))).status).toBe(200);
-  const a = await lines(await first), b = await lines(await att);
+  const a = await lines(first), b = await lines(att);
   expect(a.at(-1)).toMatchObject({ type: 'done', status: 'stopped' });
   expect(b.at(-1)).toMatchObject({ type: 'done', status: 'stopped' });
   const t = await (await fetch(`${base}/api/chat/home`)).json();
@@ -286,11 +286,10 @@ test('a turn that cannot start (a prompt file gone) ends with the reason; the th
 test('a transcript that cannot be written ends the turn with the reason instead of wedging the thread', async () => {
   const root = ROOT;
   const base = BASE;
-  const first = fetch(`${base}/api/chat/demo/messages`, post({ text: '慢慢說' }));
-  await new Promise((r) => setTimeout(r, 400));
+  const first = await fetch(`${base}/api/chat/demo/messages`, post({ text: '慢慢說' }));
   rmSync(join(root, 'demo/.history/chat'), { recursive: true, force: true });
   writeFileSync(join(root, 'demo/.history/chat'), 'a file where the folder was');
-  const ev = await lines(await first);
+  const ev = await lines(first);
   expect(ev.at(-1)).toMatchObject({ type: 'done', status: 'error', code: 'chat.saveFailed', detail: expect.any(String) });
   rmSync(join(root, 'demo/.history/chat'), { force: true });
   const again = await fetch(`${base}/api/chat/demo/messages`, post({ text: '再來' }));

@@ -95,6 +95,27 @@ The row under the home page's prompt box. A click opens its description dialog; 
 
 ## My blocks and my presets
 
+### Saving a shared block’s appearance
+
+Select an overlay or scene that uses a `common.*` block. In Properties, choose ☆ and name the look. This saves the selected item's explicit size, placement, colors, fonts, switches and other numeric or menu settings to **My blocks**. Text and media stay with the film. Settings left implicit continue to follow the block and the destination project's theme.
+
+```sh
+npm run tellcut -- library preset trip title01 fx.mintTitle --name "Mint title"
+npm run tellcut -- library use next-trip minttitle
+```
+
+The CLI reads a saved timeline item by ID and prints the slug for `library use`. Add `--params size,color,text` to specify exactly which parameters to save, including sample words if desired. Keys must be set on that item. Use `--replace` only to update an existing type intentionally.
+
+The copied module exports a versioned declaration with `preset: 1`, `type`, `base`, `label`, `doc`, `defaults` and optional `sounds` aliases. The player and tools resolve it against the installed shared implementation. Explicit timeline values win over saved defaults. Changing a library entry does not change its existing project copies. Shared block fixes in a newer Tellcut version apply to all declarations that reference that block.
+
+### Finding reusable blocks, sounds and music
+
+Use `npm run tellcut -- library pick [keyword] --kind block --genre travel --limit 5` for a short list across personal and shared entries. `--kind` also accepts `sfx` or `music`. The genre boosts matches, `--look mint` filters them and `--avoid 2` excludes choices from the last two films plus their known aliases and matching personal look tags. The default result limit is five, with a maximum of twenty.
+
+`library list` reports each personal entry's own uses. `pick` combines equivalent IDs into one result, preferring the shared ID unless the query names a specific one. The counts come from active timeline items in saved projects. The most recent projects follow timeline file modification time. A copied module or a score on disk only counts when used. Genre and look hints come from the film's preset and the owner's tags. `library tag <slug> --genres travel,vlog --looks mint,mobile` updates just those fields. Add `--style` for music or use `-` to clear a field. Tags stay local and do not change the entry's code version.
+
+Reusing the same preset parameters and sounds under a new ID prompts for a decision on save. For music, matching notes over two seeded arrangements, defaults and samples from custom instruments suggest a possible duplicate. `library save … --keep-both` explicitly keeps a variant. Existing IDs and project copies stay available. Timeline summaries and shared score comparisons in `.cache/` can be rebuilt.
+
 The user's own promotion, without the developer's: an effect or music style a film made can be kept and used in any later film, and a film's way of doing things can be kept as a preset. Both live under `projects/` (not in git); the shared blocks and `guides/presets/` are untouched (promoting into those is still `npm run promote` / `promote-style` in Claude Code).
 
 - **Saving a block**: the ☆ next to one of the project's own effects (Media panel › Effects › This project, the timeline's right-click, the Properties panel), or next to one of its music styles (Media panel › Audio › Music). The dialog names it and can hand it to the Agent first ("make it generic": hard-wired text, colours and timings become params, in the project chat). An entry is one fx module with the files it imports and the `media/…` files it names in a plain string, kept in the project's layout under `projects/_library/blocks/<slug>/` (`entry.json`, `fx/`, `media/`, `thumb.png`); a music style is `projects/_library/score/<slug>.js` + `.json`. Saving the same file again updates its entry, and so does saving a project's copy of an entry (`fx/lib/<slug>/`, CLI or API only: the editor shows no ☆ on copies): the entry keeps its slug, names and `from` (the project it was first saved from), the copy saved becomes its current version and other projects' copies show **Update**; a type id another entry already has asks for replace or keep both (keep both renames the id when it appears once in the module).

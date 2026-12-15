@@ -43,8 +43,10 @@ export class LibraryFlow {
     if (changed.length) this.set(Object.fromEntries(changed.map((k) => [k, patch[k]])));
   }
 
-  async openBlock(type: string, d: { name: string; desc: string; category?: string }) {
-    this.set({ saving: { kind: 'block', target: type, name: d.name, desc: d.desc, category: d.category ?? '', generalize: false, preview: null, conflict: null, busy: false, error: '' } });
+  async openBlock(type: string, d: { name: string; desc: string; category?: string }, presetParams?: Record<string, unknown>) {
+    this.set({ saving: { kind: 'block', target: type, name: d.name, desc: d.desc, category: d.category ?? '', generalize: false, preview: null, conflict: null, busy: false, error: '',
+      ...(presetParams && { presetParams: { ...presetParams } }) } });
+    if (presetParams) return;
     try {
       const preview = await this.c.api.saveBlockPreview({ project: this.c.id, type });
       if (this.lib.saving?.target === type) this.dialog({ preview, conflict: preview.conflict?.name ?? null });
@@ -59,7 +61,7 @@ export class LibraryFlow {
   /** true when the dialog is done (saved, or handed to the Agent); false when it stays open (a conflict to settle, an error) */
   async save(onConflict?: 'replace' | 'keep-both'): Promise<boolean> {
     const d = this.lib.saving;
-    if (!d || d.busy) return false;
+    if (!d || d.busy || (d.equivalent && onConflict === 'replace')) return false;
     const name = d.name.trim() || d.target;
     if (d.kind === 'block' && d.generalize) {
       // the Agent makes it generic in this project, then saves it with these names (its task, apps/server/src/chat/tasks.ts)
@@ -72,10 +74,11 @@ export class LibraryFlow {
     }
     this.dialog({ busy: true, error: '' });
     try {
-      if (d.kind === 'block') await this.c.api.saveBlock({ project: this.c.id, type: d.target, name, desc: d.desc.trim(), ...(d.category ? { category: d.category } : {}), ...(onConflict ? { onConflict } : {}) });
+      if (d.kind === 'block') await this.c.api.saveBlock({ project: this.c.id, type: d.target, name, desc: d.desc.trim(), ...(d.category ? { category: d.category } : {}), ...(d.presetParams && { presetParams: d.presetParams }), ...(onConflict ? { onConflict } : {}) });
       else await this.c.api.saveStyle({ project: this.c.id, id: d.target, name, desc: d.desc.trim(), ...(onConflict ? { onConflict } : {}) });
     } catch (e) {
-      if (e instanceof ApiError && e.code === 'library.conflict') this.dialog({ busy: false, conflict: String(e.params?.name ?? name) });
+      if (e instanceof ApiError && d.presetParams && e.code === 'library.conflict') this.dialog({ busy: false, error: say('lib.lookExists', { name: String(e.params?.name ?? name) }) });
+      else if (e instanceof ApiError && e.code === 'library.conflict') this.dialog({ busy: false, conflict: String(e.params?.name ?? name), equivalent: String(e.params?.equivalent ?? '') });
       else this.dialog({ busy: false, error: errText(e) });
       return false;
     }

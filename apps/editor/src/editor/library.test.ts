@@ -22,6 +22,33 @@ function flow(over: Record<string, any> = {}) {
   return { f, store, calls, sent, layouts, s: () => store.get().library };
 }
 
+test('saving the selected common block uses its current settings without a module preview or agent', async () => {
+  const { f, s, calls, sent } = flow();
+  const params = { size: 72, text: 'example' };
+  await f.openBlock('common.heading', { name: 'Mint', desc: 'd', category: 'text' }, params);
+  expect(calls).toEqual([]);
+  expect(s().saving?.presetParams).toEqual(params);
+  params.size = 50;
+  expect(await f.save()).toBe(true);
+  expect(calls).toContainEqual(['save', { project: 'p1', type: 'common.heading', name: 'Mint', desc: 'd', category: 'text', presetParams: { size: 72, text: 'example' } }]);
+  expect(sent).toEqual([]);
+  expect(s().toast?.name).toBe('Mint');
+  f.dismissToast();
+});
+
+test('a similar arrangement with a different id can be kept alongside the original but cannot replace it', async () => {
+  const { f, s } = flow({ saveStyle: async (b: any) => {
+    if (b.onConflict === 'keep-both') return { entry: { slug: 'jazz2' } };
+    throw new ApiError(409, 'duplicate', [], 'library.conflict', { name: 'Jazz', equivalent: 'jazz' });
+  } });
+  f.openStyle('jazz2', 'Jazz 2');
+  expect(await f.save()).toBe(false);
+  expect(s().saving).toMatchObject({ conflict: 'Jazz', equivalent: 'jazz' });
+  expect(await f.save('replace')).toBe(false);
+  expect(await f.save('keep-both')).toBe(true);
+  f.dismissToast();
+});
+
 test('opening the dialog fills it from the block and asks what would be saved with it', async () => {
   const { f, s, calls } = flow();
   await f.openBlock('fx.chalk-title', { name: 'Chalk', desc: 'd', category: 'text' });

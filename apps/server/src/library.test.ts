@@ -13,6 +13,27 @@ async function app() {
   return { projects, base, post, thumbs };
 }
 
+test('a common block saves only style options, stays usable and rejects redundant copies', async () => {
+  const { base, post, thumbs } = await app();
+  const args = { project: 'p1', type: 'common.notify', name: 'Mint', presetParams: { x: 0.51, w: 0.86, items: 'private', src: 'project-media' } };
+  const save = await post('/api/library/blocks', args);
+  expect(save.status).toBe(200);
+  const { entry } = await save.json();
+  expect(entry.types[0]).toMatchObject({ type: expect.stringMatching(/^fx\.notify-/), name: 'Mint', presetOf: 'common.notify' });
+  expect(thumbs).toEqual([entry.slug]);
+  expect(entry.files).toEqual([entry.main]);
+  const js = await (await fetch(`${base}/api/library/blocks/${entry.slug}/${entry.main}`)).text();
+  expect(js).toContain('"w": 0.86');
+  expect(js).not.toMatch(/private|project-media/);
+  expect((await post('/api/library/blocks', { ...args, name: 'Second name', onConflict: 'replace' })).status).toBe(409);
+  expect((await post('/api/library/blocks', { ...args, presetParams: { items: 'private' } })).status).toBe(400);
+  expect((await post('/api/library/blocks', { ...args, type: 'fx.other' })).status).toBe(400);
+  expect((await post('/api/library/blocks', { ...args, presetParams: { w: 9 } })).status).toBe(400);
+  const use = await post('/api/projects/p2/library/use', { slug: entry.slug });
+  expect(use.status).toBe(200);
+  expect((await use.json()).types).toEqual([entry.types[0].type]);
+});
+
 test('saves, lists and serves a block', async () => {
   const { base, post, thumbs } = await app();
   const r = await post('/api/library/blocks', { project: 'p1', type: 'fx.chalk-line', name: '粉筆底線' });

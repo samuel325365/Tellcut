@@ -12,9 +12,10 @@
     "apps/*"
   ],
   "scripts": {
+    "postinstall": "node tools/local-node.mjs",
     "test": "node tools/test-all.mjs",
     "test:fast": "vitest run --project fast",
-    "test:browser": "vitest run --project browser",
+    "test:browser": "vitest run --project browser --project golden",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "build:player": "tsx tools/build-player.ts",
     "build:editor": "tsx tools/build-editor.ts",

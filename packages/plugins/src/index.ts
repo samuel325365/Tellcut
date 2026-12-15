@@ -8,3 +8,4 @@ export { loadThreeKit, type ThreeKit } from '@tellcut/plugin-common';
 export { dogSvg } from '@tellcut/plugin-common';
 
 export const plugins: Plugin[] = [corePlugin, commonPlugin];
+export { presetTypes, resolvePreset, type FxPreset } from './fx-preset.ts';

@@ -49,7 +49,8 @@ export function loadProjectFx(dir: string, paths: string[] | undefined): Promise
     const file = resolve(root, p);
     if (!file.startsWith(root + sep)) throw new Error(`${p} 在專案資料夾之外`);
     // the entry's own time too: meta.fx may name a file outside fx/
-    return import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}&${STAMP}=${state}`);
+    const mod = await import(`${pathToFileURL(file).href}?v=${statSync(file).mtimeMs}&${STAMP}=${state}`);
+    return mod.default?.preset === undefined ? mod : (await import('@tellcut/plugins')).resolvePreset(mod);
   });
 }
 

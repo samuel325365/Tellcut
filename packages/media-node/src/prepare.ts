@@ -13,7 +13,7 @@ import {
 import { abortError, cutAudio, cutVideo, grabStill, probeDuration, probeHasAudio, probeSize } from './ffmpeg.ts';
 import { PEAK_RATE, analysisFiles, readPeaks } from './analysis.ts';
 import { fitImage } from './photo.ts';
-import { fileHash, sourceHash } from './hash.ts';
+import { contentPrintAsync, sourceHash } from './hash.ts';
 
 /** The cut file name's salt: encoding settings, plus a version for stabilised cuts (vs2 = vidstab on copied frames,
  *  so cuts made before that fix — broken into blocks on VP9 sources — are not reused). */
@@ -113,9 +113,14 @@ export async function prepareProject(projectDir: string, registry: Registry, opt
   if (missing.length) throw new Error(`Missing files:\n${missing.join('\n')}`);
   // the Stage and the cuts trust the declared size/duration, so a wrong declaration would distort or truncate
   const wrong: string[] = [];
+  // A relink can retain the file's size and time. Include the relative path and refresh the
+  // sampled content once per input per preparation, including in a long-running editor.
+  const prints = new Map<string, string>();
   for (const id of used) {
     if (p.sources[id].kind === 'image') continue;   // photos have no media length
     const s = p.sources[id], f = await probeSize(srcPath(id)), d = await probeDuration(srcPath(id));
+    const path = srcPath(id);
+    if (!prints.has(path)) prints.set(path, await contentPrintAsync(path, { fresh: true }));
     if (f.width !== s.width || f.height !== s.height || Math.abs(d - s.duration) > 0.1)
       wrong.push(`  ${id}: declared ${s.width}×${s.height}, ${s.duration.toFixed(2)} s; file is ${f.width}×${f.height}, ${d.toFixed(2)} s`);
   }
@@ -130,7 +135,8 @@ export async function prepareProject(projectDir: string, registry: Registry, opt
   let done = 0;
   const plan = <R extends { source: string }>(map: Map<string, R>, dir: string, ext: string, slot: Record<string, string>, cut: (src: string, r: R, out: string) => Promise<void>, salt: string | ((r: R) => string) = '') => {
     for (const [key, r] of map) {
-      const name = fileHash(key + (typeof salt === 'function' ? salt(r) : salt), srcPath(r.source));
+      const path = srcPath(r.source), settings = typeof salt === 'function' ? salt(r) : salt;
+      const name = sourceHash(`${key}${settings}|${prints.get(path) ?? ''}`, projectDir, path);
       const rel = `cache/${dir}/${name}.${ext}`;
       slot[key] = rel;
       if (!opts.force && existsSync(join(projectDir, rel))) continue;

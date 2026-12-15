@@ -10,14 +10,16 @@ import { renameRetry } from '../fsutil.ts';
 export const libraryRoot = (projectsDir: string) => join(projectsDir, '_library');
 
 /** one card: a block type of an entry, with the name and description the user sees */
-export interface LibraryType { type: string; name: string; desc: string; category?: string }
+export interface LibraryType { type: string; name: string; desc: string; category?: string; presetOf?: string }
 /** where an entry was saved from: a project and the file in it */
 export interface LibraryFrom { project: string; file: string }
+/** Optional hints set by the owner. Usage and recency are derived from saved timelines. */
+export interface LibraryTags { genres?: string[]; looks?: string[] }
 /** an fx module and what it needs; `main` and `files` are relative to the entry's folder, laid out as in the project */
-export interface BlockEntry { slug: string; types: LibraryType[]; main: string; files: string[]; from: LibraryFrom; savedAt: string; version: string;
+export interface BlockEntry { slug: string; types: LibraryType[]; main: string; files: string[]; from: LibraryFrom; savedAt: string; version: string; tags?: LibraryTags;
   /** the source project's theme when it was saved: the thumbnail and previews draw with it */
   theme?: unknown }
-export interface StyleEntry { slug: string; id: string; name: string; desc: string; from: LibraryFrom; savedAt: string; version: string }
+export interface StyleEntry { slug: string; id: string; name: string; desc: string; from: LibraryFrom; savedAt: string; version: string; tags?: LibraryTags }
 
 /** a refusal the page words in its language (err.<code>, with params) */
 export class LibraryError extends Error {
@@ -50,6 +52,20 @@ export function readStyle(root: string, slug: string): StyleEntry | null {
 }
 export function writeBlockEntry(root: string, e: BlockEntry) { const { slug, ...rest } = e; writeJsonFile(join(blockDir(root, slug), 'entry.json'), rest); }
 export function writeStyleEntry(root: string, e: StyleEntry) { const { slug, ...rest } = e; checkSlug(slug); writeJsonFile(join(stylesDir(root), `${slug}.json`), rest); }
+
+/** Metadata is local to the entry. Editing it cannot invalidate the code in a project. */
+export function tagEntry(root: string, slug: string, style: boolean, tags: LibraryTags): LibraryTags {
+  const e = style ? readStyle(root, slug) : readBlock(root, slug);
+  if (!e) throw new LibraryError('library.noEntry', `我的積木裡沒有 ${slug}`, { slug });
+  const next = { ...e.tags, ...tags };
+  for (const k of ['genres', 'looks'] as const) {
+    const cleaned = [...new Set((next[k] ?? []).map((s) => s.trim()).filter(Boolean))];
+    if (cleaned.length) next[k] = cleaned; else delete next[k];
+  }
+  if (Object.keys(next).length) e.tags = next; else delete e.tags;
+  if ('id' in e) writeStyleEntry(root, e); else writeBlockEntry(root, e);
+  return next;
+}
 
 /** fx/lib/links.json in a project: which entry (by slug) and version each copy of My blocks is (use.ts writes it) */
 export type CopyLinks = Record<string, { file: string; version: string; types: string[] }>;

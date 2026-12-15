@@ -7,6 +7,7 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadProjectFx } from '../fx.ts';
+import { loadEntry } from './plugin.ts';
 import { blockDir, LibraryError, linksFile, readBlock, readLinks, readStyle, SLUG, stylesDir, swapDir, writeJsonFile } from './store.ts';
 import { COPY_ENTRY, copyEntryModule, stampImports } from './save.ts';
 
@@ -21,7 +22,13 @@ export async function useBlock(o: { root: string; projectDir: string; projectId:
   // the project's own blocks (a copy of this very entry aside: using it again is its update)
   const others = await loadProjectFx(o.projectDir, (o.fx ?? []).filter((f) => f !== link?.file));
   const have = new Set([...(others.plugin.items ?? []).map((t) => t.type), ...(others.plugin.sfx ?? []).map((s) => s.type)]);
-  const clash = ids.find((x) => have.has(x));
+  let clash = ids.find((x) => have.has(x));
+  // A preset's optional sound aliases travel with its visual type. Reject a collision before
+  // copying the module, otherwise the new project would fail to register its effects on reload.
+  if (!clash && have.size && e.types.some(t => t.presetOf)) {
+    const incoming = await loadEntry(o.root, e);
+    clash = incoming.plugin.sfx?.find(s => have.has(s.type))?.type;
+  }
   if (clash) {
     // the project it was saved from already has it: nothing to copy
     if (o.projectId === e.from.project && (o.fx ?? []).includes(e.from.file)) return { file: e.from.file, types: ids, copied: [] };

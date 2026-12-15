@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@tellcut/engine": "*",
+    "@tellcut/plugins": "*",
     "@tellcut/protocol": "*",
     "playwright-core": "1.49.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@tellcut/plugins": "*",
     "@types/pngjs": "6.0.5",
     "pngjs": "7.0.0"
   }

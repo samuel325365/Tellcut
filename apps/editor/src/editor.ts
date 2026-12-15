@@ -493,10 +493,10 @@ export class Editor {
     return (this.libraryFlow ??= new LibraryFlow({ id: this.id, api: this.deps.api, store: this.store, chat: this.chat, setLayout: (patch) => this.setLayout(patch) }));
   }
   /** ☆ on one of this project's blocks: the dialog starts from its name, description and category */
-  openSaveBlock(type: string) {
+  openSaveBlock(type: string, presetParams?: Record<string, unknown>) {
     const def = this.registry?.item(type);
     if (!def) return;
-    void this.library.openBlock(type, { name: def.label, desc: def.doc ?? '', category: def.category });
+    void this.library.openBlock(type, { name: def.label, desc: def.doc ?? '', category: def.category }, presetParams);
   }
   openSaveStyle(id: string, label: string) { this.library.openStyle(id, label); }
   /** A block of My blocks at the playhead: the entry is copied into the project (fx/lib/<slug>/), its module joins meta.fx in the

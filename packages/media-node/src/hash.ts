@@ -66,9 +66,9 @@ export function contentPrint(path: string): string {
   return p;
 }
 /** contentPrint without holding the thread up (share.ts looks at footage that may be on a slow external drive or a NAS) */
-export async function contentPrintAsync(path: string): Promise<string> {
+export async function contentPrintAsync(path: string, options: { fresh?: boolean } = {}): Promise<string> {
   const st = await stat(path), k = `${resolve(path).toLowerCase()}|${st.size}|${st.mtimeMs}`, had = prints.get(k);
-  if (had) return had;
+  if (had && !options.fresh) return had;
   const h = createHash('sha1').update(`${st.size}|`), fh = await open(path, 'r');
   try {
     if (st.size <= SLICE * SLICES) h.update(await fh.readFile());

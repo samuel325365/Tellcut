@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync, readdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRegistry, corePlugin, parseProject, type Plugin } from '@tellcut/engine';
@@ -24,6 +24,35 @@ function project(sources: Record<string, string>) {
     ],
   };
 }
+
+test('equal stamps: a relink and an in-place replacement invalidate video, still and audio, unchanged inputs hit cache', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'relink-')), registry = createRegistry([corePlugin, stillPlugin]);
+  const a = join(dir, 'a.mkv'), b = join(dir, 'b.mkv');
+  for (const [file, color, hz] of [[a, 'red', '440'], [b, 'blue', '880']]) {
+    await run(['-f', 'lavfi', '-i', `color=${color}:size=320x180:rate=30:duration=4`, '-f', 'lavfi', '-i', `sine=f=${hz}:duration=4`, '-c:v', 'ffv1', '-c:a', 'pcm_s16le', file]);
+  }
+  const size = Math.max(...[a,b].map(f => readFileSync(f).length));
+  for (const file of [a, b]) {
+    const raw = readFileSync(file);
+    writeFileSync(file, Buffer.concat([raw, Buffer.alloc(size - raw.length)]));
+    utimesSync(file, 1700000000, 1700000000);
+  }
+  const cut = async (file: string) => {
+    const jobs: string[] = [];
+    const index = await prepareProject(dir, registry, { project: parseProject(project({ s1: file })), log: x => jobs.push(x) });
+    return { paths: [index.videos, index.stills, index.audio].map(group => Object.values(group)[0]), jobs };
+  };
+  const original = await cut('a.mkv');
+  copyFileSync(a, join(dir, 'link.mkv'));
+  utimesSync(join(dir, 'link.mkv'), 1700000000, 1700000000);
+  const linked = await cut('link.mkv');
+  expect(linked.paths.every((f,i) => f !== original.paths[i])).toBe(true);
+  copyFileSync(b, join(dir, 'link.mkv'));
+  utimesSync(join(dir, 'link.mkv'), 1700000000, 1700000000);
+  const replaced = await cut('link.mkv');
+  expect(replaced.paths.every((f,i) => f !== linked.paths[i])).toBe(true);
+  expect(await cut('link.mkv')).toEqual({ paths: replaced.paths, jobs: [] });
+}, 120000);
 
 test('cuts every referenced clip, still and audio segment and writes the index', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'prep-'));

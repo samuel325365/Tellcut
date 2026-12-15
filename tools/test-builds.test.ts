@@ -17,7 +17,7 @@ test('the browser tests stop on a missing or stale build and name the command, w
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
-test('only the browser group checks the builds, after the shared global setups', () => {
+test('both groups that use a browser check the builds after the shared global setups', () => {
   const setups = (name: string) => {
     const p = (config.test?.projects as { test?: { name?: string; globalSetup?: string | string[] } }[]).find((w) => w.test?.name === name);
     return [p?.test?.globalSetup ?? []].flat();
@@ -25,12 +25,15 @@ test('only the browser group checks the builds, after the shared global setups',
   expect(setups('fast')).not.toContain('tools/test-builds.ts');
   expect(setups('browser')).toEqual([...setups('fast'), 'tools/test-builds.ts']);
   expect(setups('browser')).toContain('tools/test-cleanup.ts');
+  expect(setups('golden')).toEqual(setups('browser'));
 });
 
 test('the browser group keeps to two files at once, after the fast group, even in a bare `npx vitest run`', () => {
   const group = (name: string) => (config.test?.projects as { test?: { name?: string; maxWorkers?: number; sequence?: { groupOrder?: number } } }[])
     .find((w) => w.test?.name === name)?.test;
   expect(group('browser')?.maxWorkers).toBe(2);
+  expect(group('golden')?.maxWorkers).toBe(1);
+  expect(group('golden')?.sequence?.groupOrder).toBeGreaterThan(group('browser')?.sequence?.groupOrder ?? 0);
   // vitest 4 sizes a pool per groupOrder: the two groups sharing one would make it refuse the run or ignore the limit
   expect(group('browser')?.sequence?.groupOrder).toBeGreaterThan(group('fast')?.sequence?.groupOrder ?? 0);
 });

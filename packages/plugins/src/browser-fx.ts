@@ -1,5 +1,6 @@
 // Project-local item types in the browser (toolkit phase 2a): the modules in project.json `meta.fx`, imported from the project folder.
 import { createRegistry, loadFx, type FxResult, type Plugin, type Registry } from '@tellcut/engine';
+import { resolvePreset } from './fx-preset.ts';
 
 /** `version` stamps the URL so an edited module is fetched again (a fresh page needs none); the server puts the same stamp on each
  *  relative import of the module it serves (apps/server projects.ts), so its helpers are fetched again too. A path that leaves the project's
@@ -9,7 +10,7 @@ export function importFx(projectUrl: string, paths: string[] | undefined, versio
   return loadFx(paths ?? [], async (p) => {
     const url = new URL(p, projectUrl).href;
     if (!url.startsWith(folder)) throw new Error(`${p} 在專案資料夾之外`);
-    return import(/* @vite-ignore */ `${url}?v=${version}`);
+    return resolvePreset(await import(/* @vite-ignore */ `${url}?v=${version}`));
   });
 }
 

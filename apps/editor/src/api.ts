@@ -139,7 +139,7 @@ export const api = {
   library: () => req<LibraryIndex>('/api/library'),
   projectLibrary: (id: string) => req<ProjectLibraryInfo>(`/api/projects/${enc(id)}/library`),
   saveBlockPreview: (b: { project: string; type: string }) => req<LibrarySavePreview>('/api/library/blocks?dry=1', jsonPost(b)),
-  saveBlock: (b: { project: string; type: string; name?: string; desc?: string; category?: string; onConflict?: 'replace' | 'keep-both' }) => req<{ entry: { slug: string }; skipped: string[] }>('/api/library/blocks', jsonPost(b)),
+  saveBlock: (b: { project: string; type: string; name?: string; desc?: string; category?: string; presetParams?: Record<string, unknown>; onConflict?: 'replace' | 'keep-both' }) => req<{ entry: { slug: string }; skipped: string[] }>('/api/library/blocks', jsonPost(b)),
   saveStyle: (b: { project: string; id: string; name?: string; desc?: string; onConflict?: 'replace' | 'keep-both' }) => req<{ entry: { slug: string } }>('/api/library/styles', jsonPost(b)),
   /** `fx`: the project fx folder's stamp after the copy (the one its fx-changed event carries) */
   useLibrary: (id: string, b: { slug: string } | { style: string }) => req<{ file: string; types?: string[]; id?: string; copied?: string[]; fx?: string }>(`/api/projects/${enc(id)}/library/use`, jsonPost(b)),

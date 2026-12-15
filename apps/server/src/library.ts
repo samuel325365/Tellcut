@@ -2,6 +2,9 @@
 // the editor and the gallery, an entry's files (the gallery's preview loads its module from here), renaming, deleting, and
 // copying an entry into a project. Reading and writing is media-node's (library/), shared with `npm run tellcut -- library`.
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { commonPlugin } from '@tellcut/plugin-common';
+import { presetParams, savePreset } from '@tellcut/media-node';
 import { join, posix, relative, sep } from 'node:path';
 import { blockDir, findFxFile, fxState, libraryRoot, LibraryError, listLibrary, loadEntry, loadProjectFx, loadStyles, PROJECT_ID, previewBlock, projectLinks, readBlock, readStyle, removeBlock, removeStyle, renameStyle,
   renameType, saveBlock, saveStyle, stylesDir, THUMB_FILE, useBlock, useStyle, type OnConflict, listCaptions, removeCaption, saveCaption } from '@tellcut/media-node';
@@ -76,7 +79,8 @@ export function libraryUsage(projectsDir: string, slug: string, kind: 'block' | 
 export function libraryRoutes(r: Router, o: LibraryOptions) {
   const root = libraryRoot(o.projectsDir);
   const project = (id: unknown) => { if (typeof id !== 'string') throw new HttpError(400, 'project is missing'); return { id, dir: o.store.dir(id) }; };
-  const conflict = (c: { name: string }) => new HttpError(409, `"${c.name}" is already in My blocks`, { code: 'library.conflict', params: { name: c.name }, conflict: c });
+  const conflict = (c: { name: string; equivalent?: string }) => new HttpError(409, `"${c.name}" is already in My blocks`,
+    { code: 'library.conflict', params: { name: c.name, ...(c.equivalent && { equivalent: c.equivalent }) }, conflict: c });
 
   // a project's name from its project.json (an id that is not a project, or one without a name, has none)
   const nameOf = (id: string) => {
@@ -101,6 +105,23 @@ export function libraryRoutes(r: Router, o: LibraryOptions) {
   r.post('/api/library/blocks', async (req, res, _p, url) => {
     const b: any = await readJson(req), p = project(b?.project), type = str(b?.type);
     if (!type) throw new HttpError(400, 'type is missing');
+    // The selected item's latest values can be newer than project.json. Accept only style parameters
+    // declared by the shared block. A saved look has a stable type independent of its display name.
+    if (b.presetParams !== undefined) {
+      const base = commonPlugin.items?.find(item => item.type === type);
+      if (!base || !b.presetParams || typeof b.presetParams !== 'object' || Array.isArray(b.presetParams) || url.searchParams.get('dry'))
+        throw new HttpError(400, 'Invalid block preset');
+      const defaults = presetParams(base, b.presetParams);
+      if (!Object.keys(defaults).length) throw new HttpError(400, 'No style settings', { code: 'library.noLook' });
+      const hash = createHash('sha256').update(JSON.stringify(defaults)).digest('hex').slice(0, 12);
+      const preset = { preset: 1 as const, type: `fx.${type.slice(7)}-${hash}`, base: type, defaults,
+        label: str(b.name)?.trim() || base.label, doc: str(b.desc)?.trim() ?? base.doc ?? '' };
+      const out = await guard(() => savePreset({ root, projectId: p.id, theme: projectJson(p.dir).meta?.theme, preset, category: str(b.category) }));
+      if ('conflict' in out) throw conflict(out.conflict);
+      void o.thumb(root, out.entry.slug).catch(() => {});
+      sendJson(res, 200, out);
+      return;
+    }
     const fx = projectJson(p.dir).meta?.fx;
     const file = await findFxFile(p.dir, Array.isArray(fx) ? fx : [], type);
     if (!file) throw new HttpError(404, `No module of "${p.id}" defines ${type}`, { code: 'library.noBlock', params: { type } });

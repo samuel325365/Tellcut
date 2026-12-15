@@ -2,6 +2,9 @@
 // render as by hand (which cuts the clips into cache/ itself, under the project's export lock), and frees the slot.
 //   npm run batch:render -- <id> [--slots 2] [any render option, e.g. --stills 1.5,3]
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { parseProject } from '@tellcut/engine';
+import { emptyTimeline } from '../draft.ts';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exportBusy, pause, shellQuoter, TELLCUT_ROOT } from '@tellcut/media-node';
@@ -53,6 +56,10 @@ async function main() {
   // the lock itself and would refuse it then; prepare:project would have run beside that export meanwhile)
   const busy = exportBusy(pdir);
   if (busy) { console.error(busy); process.exit(2); }
+  if (emptyTimeline(parseProject(JSON.parse(readFileSync(join(pdir, 'project.json'), 'utf8'))))) {
+    console.error(`[排隊] ${id} 是空白草稿，略過批次輸出。請先在時間軸加入片段。`);
+    process.exit(2);
+  }
   try { for (const s of renderSteps(id, extra)) npmCommand(s); } catch (e) { console.error((e as Error).message); process.exit(2); }   // before taking a slot
   let slot: string | null = null, waited = 0;
   while (!(slot = takeSlot(LOCK_DIR, slots, id))) {

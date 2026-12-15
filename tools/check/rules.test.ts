@@ -1,4 +1,4 @@
-import { createRegistry, parseProject, type Transcript } from '@tellcut/engine';
+import { createRegistry, mediaIssues, parseProject, type Transcript } from '@tellcut/engine';
 import { plugins } from '@tellcut/plugins';
 import { canvasFxFiles, chosenSpec, fadeOutNotes, flatlayHandOff, transitionNotes, textShapeShare, windowNotes, fxChecks, modelChecks, noTranscript, oldBlocks, outsideFiles, presetChecks, reportsCanvasText, visibleWords } from './rules.ts';
 import { formatReport } from './report.ts';
@@ -15,6 +15,52 @@ const msgs = (f: ReturnType<typeof modelChecks>) => f.map((x) => `${x.level} ${x
 test('a clean project has nothing to report', () => {
   const p = project([{ id: 'main', kind: 'video', magnetic: true, items: [clip('c1', 0, 4), clip('c2', 4, 10, { in: 20 })] }]);
   expect(modelChecks(p, ok)).toEqual([]);
+});
+
+test('an empty draft is distinct from a film with audio but no picture', () => {
+  const draft = project([{ id: 'main', kind: 'video', items: [] }]);
+  expect(msgs(modelChecks(draft, ok))).toEqual([expect.stringContaining('空白草稿')]);
+  const film = project([{ id: 'fx', kind: 'sfx', items: [
+    { id: 'sound', type: 'common.whoosh', start: 0, end: 1, params: {}, gain: 0 },
+  ] }]);
+  expect(msgs(modelChecks(film, ok)).some(m => m.startsWith('error') && m.includes('黑畫面'))).toBe(true);
+});
+
+test('check and export agree on unresolved sounds, including mute, solo and file effects', () => {
+  const registry = createRegistry(plugins);
+  const sound = (id: string, type: string) => ({ id, type, start: 2, end: 2.5, params: {}, gain: 0 });
+  const film = (solo: boolean) => project([
+    { id: 'main', kind: 'video', items: [clip('c1', 0, 10)] },
+    { id: 'effects', kind: 'sfx', gain: 0, items: [sound('bad', 'common.swish'), { ...sound('off', 'fx.gone'), muted: true }] },
+    { id: 'skip', kind: 'sfx', muted: true, gain: 0, items: [sound('inactive', 'fx.gone')] },
+    { id: 'active', kind: 'sfx', solo, gain: 0, items: [sound('fly', 'common.whoosh'), { ...sound('disk', 'core.file'), params: { path: 'bell.wav' } }] },
+  ]);
+  expect(mediaIssues(film(false), registry)).toEqual(['Item "bad": unknown sound effect "common.swish"']);
+  expect(modelChecks(film(false), { ...ok, registry }).filter(f => f.level === 'error')).toEqual([
+    expect.objectContaining({ t: [2, 2.5], ids: ['bad'], msg: expect.stringContaining('common.swish') }),
+  ]);
+  expect(mediaIssues(film(true), registry)).toEqual([]);
+  expect(modelChecks(film(true), { ...ok, registry }).filter(f => f.level === 'error')).toEqual([]);
+});
+
+test('a personal caption follows speech timing while ordinary cards still need reading time', () => {
+  const base = createRegistry(plugins).item('common.caption')!;
+  const registry = createRegistry([...plugins, { id: 'fx', items: [
+    { ...base, type: 'fx.mintCaption', category: 'caption' },
+    { ...base, type: 'fx.custom', category: undefined, presetOf: 'common.caption' },
+  ] }]);
+  const text = '今天我們一起去京都旅行';
+  const film = (type: string) => project([
+    { id: 'main', kind: 'video', items: [clip('c1', 0, 10)] },
+    { id: 'orig', kind: 'audio', items: [{ id: 'voice', source: 'v', in: 0, rate: 1, start: 0, end: 10, gain: 0, fadeIn: 0, fadeOut: 0 }] },
+    { id: 'o', kind: 'overlay', items: [{ id: 'line', start: 5, end: 5.5, type, params: { text } }] },
+  ]);
+  const checks = (type: string) => msgs(modelChecks(film(type), { ...ok, registry,
+    transcripts: { v: { language: 'zh', segments: [{ start: 1, end: 3, text }] } },
+  })).filter(f => f.startsWith('warn'));
+  expect(checks('common.slam').some(m => m.includes('字卡'))).toBe(true);
+  for (const type of ['fx.mintCaption', 'fx.custom'])
+    expect(checks(type)).toEqual([expect.stringContaining('字幕時間沒對上講話')]);
 });
 
 test('offline material that the film uses is an error; unused offline material is not', () => {

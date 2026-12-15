@@ -61,11 +61,13 @@ When a preset still reads a genre card (custom, or a preset of the user's own ma
 
 ## The user's own blocks (My blocks)
 
-Blocks and music styles the user saved from earlier films are in their library, `projects/_library/` (never edit it, except for a task that says so). Look there before anything else: `npm run tellcut -- library list`; `catalog --find` lists them first, marked 我的. One that fits is copied into the project before use: `npm run tellcut -- library use <id> <slug>` prints the `c.fx(…)` line for cut.ts, then `c.effect(…)` as for any fx; a music style: `library use <id> --style <slug>`, then `c.score('<id>')`. Prefer them to the shared blocks when both fit: the user made them for films like theirs.
+Start with `npm run tellcut -- library pick [keyword] --genre travel --limit 5` for a shortlist of personal and shared blocks. Substitute the actual genre. Add `--kind music` or `--kind sfx` for audio, `--look mint` for a look, and `--avoid 2` to skip the last two films' choices and known aliases when variety matters. Inspect parameters only for finalists with `catalog <type>`. Use `library list` for a personal inventory. Edit `projects/_library/` only when the task asks for it.
+
+Prefer a matching personal entry. `npm run tellcut -- library use <id> <slug>` prints the `c.fx(…)` line for cut.ts, then use `c.effect(…)`. For music run `library use <id> --style <slug>`, then `c.score('<style-id>')`. The shared version of an equivalent entry works directly.
 
 ## The project's own effects (fx)
 
-What My blocks, the library and tuned blocks cannot do, or not well enough, is written new. First make sure with `library list` and `catalog --find` that nothing can really do it well.
+Write new code only after checking for a suitable existing or tunable block with `library pick` and, if needed, `catalog --find`.
 
 - File: `projects/<id>/fx/<name>.js`, an ES module whose `export default` is an array of ItemTypes. Register it in cut.ts with `c.fx('fx/<name>.js')`, then put it on the timeline with `c.effect('fx.<type>', { at, len, ...params })` (then `npm run cut -- <id> --force`). See `tools/fx-example/ring.js` for an example.
 - After the first cut (the project edited in the editor, or any proposal accepted) a new effect goes in by a proposal instead: `{ "op": "addFx", "path": "fx/<name>.js" }` registers the module, then `addItem` places it (keep the `c.fx` line in cut.ts too). Never re-run `cut` to register it: `cut` refuses an edited project without `--force`, and `--force` overwrites the user's edits.

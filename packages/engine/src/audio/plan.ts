@@ -25,10 +25,14 @@ export const soundFiles = (p: Pick<Project, 'tracks'>): string[] =>
   [...new Set(p.tracks.flatMap((t) => (t.kind === 'sfx' ? t.items.map(soundFilePath).filter((x): x is string => !!x) : [])))];
 type AudioTrack = Extract<Project['tracks'][number], { kind: 'music' | 'audio' | 'sfx' }>;
 
-export function planAudio(p: Project, times: Times, resolver: Pick<MediaResolver, 'audio' | 'music' | 'file'>, projectUrl: string): AudioPlan {
+/** Share the mixer's mute and solo decisions with preflight checks. */
+export function audibleTracks(p: Project): AudioTrack[] {
   const audible = p.tracks.filter((t) => AUDIO_KINDS.has(t.kind) && !t.muted) as AudioTrack[];
-  const anySolo = audible.some((t) => t.solo);
-  const tracks = anySolo ? audible.filter((t) => t.solo) : audible;
+  return audible.some((t) => t.solo) ? audible.filter((t) => t.solo) : audible;
+}
+
+export function planAudio(p: Project, times: Times, resolver: Pick<MediaResolver, 'audio' | 'music' | 'file'>, projectUrl: string): AudioPlan {
+  const tracks = audibleTracks(p);
   const plan: AudioPlan = { tracks: [], segs: [], sfx: [], buffers: {} };
   for (const tr of tracks) {
     plan.tracks.push({ id: tr.id, gain: dbToLin(tr.gain ?? 0), envelope: tr.envelope?.map(([t, db]) => [t, dbToLin(db)] as [number, number]) });

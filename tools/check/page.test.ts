@@ -24,6 +24,29 @@ beforeAll(async () => {
 }, 120000);
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
+test('exclude only the sliding notification, including when seeking backwards', async () => {
+  const project = parseProject({ version: 1,
+    meta: { name: 'notify', width: 540, height: 960, fps: 30, duration: 3, plugins: [], mix: MIX },
+    sources: {}, media: {}, grids: [],
+    tracks: [{ id: 'o', kind: 'overlay', items: [{
+      id: 'stack', type: 'common.notify', start: 0, end: 3,
+      params: { items: '0-1.5|msg|A||Leaving\n0.4|msg|B||Staying' },
+    }] }],
+  });
+  await withProjectPage({ dir, project, registry: createRegistry(plugins) }, async s => {
+    const runs = async (frame: number) => {
+      await s.frame(frame);
+      return (await s.layout()).find(b => b.id === 'stack')?.rects.length ?? 0;
+    };
+    // DOM text measurement returns the rectangles, without the words. Both cards have equal numbers of runs.
+    const both = await runs(37), during = await runs(48), one = await runs(65);
+    expect(one).toBeGreaterThan(0);
+    expect(both).toBeGreaterThan(one);
+    expect(during).toBe(one);
+    expect(await runs(37)).toBe(both);
+  });
+});
+
 test('the page layer: a title pushed off the frame is reported, the sheet is made, the silent mix is quiet for too long', async () => {
   const p = parseProject({ version: 1,
     meta: { name: 't', width: 640, height: 360, fps: 30, duration: 3, plugins: [], cut: { crf: 23, preset: 'ultrafast' }, mix: MIX },

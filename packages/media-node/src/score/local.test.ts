@@ -37,6 +37,15 @@ test('a style file with its own instrument loads, plays in its key, and renders 
   expect(s.info.style).toBe('glassy');
 });
 
+test('an unplayed section using Math.random is caught, comments and documentation are left alone', async () => {
+  writeFileSync(join(dir, 'quiet.js'), STYLE('quiet').replace('const out = [];', 'if (ctx.bars > 100) Math.random(); const out = [];'));
+  writeFileSync(join(dir, 'doc.js'), STYLE('documented').replace('const out = [];', '/* Math.random() */ const hint = "Math.random()"; const out = [];'));
+  const loaded = await loadStyles([dir]);
+  expect(Object.keys(loaded.styles)).toEqual(['documented']);
+  expect(loaded.errors).toHaveLength(1);
+  expect(loaded.errors[0].message).toContain('ctx.rng');
+});
+
 test('what is wrong is said per file, and the good files still load', async () => {
   writeFileSync(join(dir, 'a-good.js'), STYLE('fine'));
   writeFileSync(join(dir, 'b-builtin.js'), STYLE('lofi'));

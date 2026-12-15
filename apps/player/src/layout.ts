@@ -38,7 +38,7 @@ export function textBoxes(stage: HTMLElement, W: number): TextBox[] {
     if (!el || !n.textContent?.trim() || /^(STYLE|SCRIPT|TITLE|DEFS)$/i.test(el.tagName)) continue;
     // a clip's text shape: the letters of its <clipPath> are never painted, and its outline's are the window's edge, not words
     // laid over the film (they filled the frame, so every big-letter opening read as text outside the safe area)
-    if (el.closest('clipPath, .st-outline')) continue;
+    if (el.closest('clipPath, .st-outline, [data-tc-exiting]')) continue;
     const item = el.closest<HTMLElement>('[data-id]');
     if (!item?.dataset.id || !shown(el, stage)) continue;
     const range = document.createRange();

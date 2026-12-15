@@ -98,6 +98,9 @@ export type BlockCategory = 'caption' | 'title' | 'text' | 'chapter' | 'card' | 
 
 export interface ItemType<P = Record<string, any>, S = any> {
   type: string; label: string; kind: 'scene' | 'overlay';
+  /** A parameter preset retains the identity of its shared block for checks and library indexing. */
+  presetOf?: string;
+  presetDefaults?: Record<string, unknown>;
   /** one line for the block catalog (`npm run tellcut -- catalog`): what it looks like and when to use it */
   doc?: string;
   /** every common block has one (a test checks): it puts the block in the catalog's groups and the chat's index */
@@ -169,6 +172,8 @@ export interface SfxBus {
 export type SfxCategory = 'alert' | 'chime' | 'hit' | 'move' | 'paper' | 'life';
 export interface SfxType {
   type: string; label: string; params: ParamDef[];
+  /** The built-in sound behind a personal preset's alias. */
+  presetOf?: string;
   /** one line for the block catalog */
   doc?: string;
   /** every common sound effect has one (a test checks) */

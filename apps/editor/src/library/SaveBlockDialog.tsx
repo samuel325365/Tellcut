@@ -11,9 +11,9 @@ import { useModal } from '../modal.ts';
 
 const LEN = 3;
 /** the block alone, as the gallery shows it, with this project's own modules and theme (its preview loads them from the project folder) */
-function previewOf(p: Project, type: string, kind: 'scene' | 'overlay') {
+function previewOf(p: Project, type: string, kind: 'scene' | 'overlay', params: Record<string, unknown> = {}) {
   return { version: 1, meta: { name: type, width: 1080, height: 1920, fps: 30, duration: LEN, plugins: p.meta.plugins, background: '#3a4256', mix: p.meta.mix, fx: p.meta.fx ?? [], ...(p.meta.theme ? { theme: p.meta.theme } : {}) },
-    sources: {}, media: {}, grids: [], tracks: [{ id: 'g', kind, items: [{ id: 'block', type, start: 0, end: LEN, params: {} }] }] };
+    sources: {}, media: {}, grids: [], tracks: [{ id: 'g', kind, items: [{ id: 'block', type, start: 0, end: LEN, params }] }] };
 }
 
 export function SaveBlockDialog({ d, project, projectId, kind, onPatch, onSave, onClose }: {
@@ -35,7 +35,7 @@ export function SaveBlockDialog({ d, project, projectId, kind, onPatch, onSave, 
       <div ref={box} tabIndex={-1} class="save-block" data-save-dialog={d.kind} role="dialog" aria-modal="true" aria-labelledby="save-block-title">
         <h3 id="save-block-title">{t(block ? 'lib.dialogTitle' : 'lib.dialogStyleTitle')}</h3>
         <div class={`save-block-body${block ? '' : ' no-preview'}`}>
-          {block && kind && <div class="save-block-preview" aria-label={t('lib.previewTitle')}><PlayerPreview project={previewOf(project, d.target, kind)} src={projectPlayer(projectId)} /></div>}
+          {block && kind && <div class="save-block-preview" aria-label={t('lib.previewTitle')}><PlayerPreview project={previewOf(project, d.target, kind, d.presetParams)} src={projectPlayer(projectId)} /></div>}
           <div class="save-block-form">
             <label>{t('lib.name')}<input ref={nameBox} data-save-name value={d.name} maxLength={60} onInput={(e) => onPatch({ name: (e.target as HTMLInputElement).value })} /></label>
             {block && <label>{t('lib.category')}
@@ -46,23 +46,24 @@ export function SaveBlockDialog({ d, project, projectId, kind, onPatch, onSave, 
             <label>{t('lib.desc')}<input data-save-desc value={d.desc} maxLength={200} placeholder={t('lib.descPh')} onInput={(e) => onPatch({ desc: (e.target as HTMLInputElement).value })} /></label>
           </div>
         </div>
-        {block && <label class="save-block-generalize">
+        {block && !d.presetParams && <label class="save-block-generalize">
           <input type="checkbox" data-save-generalize checked={d.generalize} onClick={(e) => onPatch({ generalize: (e.target as HTMLInputElement).checked })} />
           <span><strong>{t('lib.generalize')}</strong><small>{t('lib.generalizeHint')}</small></span>
         </label>}
         {block && <div class="save-block-notes" data-save-notes>
-          {!d.preview && !d.error && <p class="dim">{t('lib.checking')}</p>}
+          {d.presetParams && <p class="dim">{t('lib.lookSave')}</p>}
+          {!d.presetParams && !d.preview && !d.error && <p class="dim">{t('lib.checking')}</p>}
           {files.length > 0 && <p>{t('lib.withFiles', { files: files.map((f) => f.split('/').pop()).join('、') })}</p>}
           {group.length > 0 && <p>{t('lib.withGroup', { names: nameList(group.map((x) => x.replace(/^fx\./, ''))) })}</p>}
           {!!d.preview?.skipped.length && <p class="warn">{t('lib.skipped', { n: d.preview.skipped.length })}</p>}
         </div>}
-        {conflict && <p class="save-block-conflict" data-save-conflict>{t('lib.conflict', { name: d.conflict! })}</p>}
+        {conflict && <p class="save-block-conflict" data-save-conflict>{t(d.equivalent ? 'lib.similar' : 'lib.conflict', { name: d.conflict! })}</p>}
         {d.error && <p class="save-block-error" role="alert">{d.error}</p>}
         <footer>
           <button data-save-cancel onClick={close} disabled={d.busy}>{t('lib.cancel')}</button>
           {conflict ? <>
             <button data-save-keep-both onClick={() => onSave('keep-both')} disabled={d.busy}>{t('lib.keepBoth')}</button>
-            <button class="primary" data-save-replace onClick={() => onSave('replace')} disabled={d.busy}>{t('lib.replace')}</button>
+            {!d.equivalent && <button class="primary" data-save-replace onClick={() => onSave('replace')} disabled={d.busy}>{t('lib.replace')}</button>}
           </> : <button class="primary" data-save-confirm onClick={() => onSave()} disabled={d.busy || !d.name.trim()}>
             {t(d.busy ? 'lib.saving' : d.generalize ? 'lib.handOff' : 'lib.save')}</button>}
         </footer>

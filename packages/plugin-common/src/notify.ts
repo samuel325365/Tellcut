@@ -151,6 +151,8 @@ export const notify: ItemType<P, S> = {
     order.forEach((q, z) => {
       const n = notes[q.i], L = lays[q.i], c = s.cards[q.i], col = toneColors(n.tone, p), ty = TONE_TYPE[n.tone];
       const en = stackEnter(q.enter, p.grow, 70), a = en.alpha * (1 - q.out) * q.fade * (1 - 0.3 * clamp(q.lvl));
+      // Only the departing card moves outside the frame. Keep checking the rest of the stack.
+      c.box.toggleAttribute('data-tc-exiting', q.out > 0);
       const scale = en.scale * (1 - 0.045 * q.lvl), x = (p.x * 1080 - cw / 2 + eOut(q.out) * 1150) * k, y = (q.y + en.dy) * k;
       cssCamel(c.box, { display: a > 0.01 ? 'block' : 'none', zIndex: String(z + 1), left: `${x}px`, top: `${y}px`, width: `${cw * k}px`, height: `${q.h * k}px`, opacity: String(a),
         transformOrigin: '50% 0', transform: `scale(${scale})`, background: col.bg, borderRadius: `${44 * k}px`, boxShadow: `0 ${12 * k}px ${36 * k}px rgba(0,0,0,0.28)`, overflow: 'hidden', fontFamily: font });
