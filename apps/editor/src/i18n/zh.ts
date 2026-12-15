@@ -705,6 +705,7 @@ export const zh = {
   'gallery.listenAgain': '再聽一次',
   'gallery.originLibrary': '風格庫',
   'gallery.originBuiltin': '內建',
+  'gallery.softTone': '柔和音色',
   'gallery.styleInfo': '預設 {bpm} BPM、{key}。cut.ts：',
   'gallery.tempo': '速度',
   'gallery.key': '調性',

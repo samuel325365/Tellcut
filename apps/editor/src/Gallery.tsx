@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { templateName, variantCode, type Project } from '@tellcut/engine';
 import { libraryPlayer, PlayerPreview, projectPlayer } from './PlayerPreview.tsx';
 import { ParamField } from './fields.tsx';
+import { librarySound } from './audition.ts';
 import { blockCategory, blockProject, byHandle, cardPlays, captionProject, clipMatches, clipProject, clipSections, comboProject, isCaptionBlock, isTitleBlock, titleProject, CLIP_CATEGORY, filterGallery, foundFirst, foundIn, galleryFinder, idFields, libraryBlock, matches, galleryCategories, lookHit, lookHits, lookKey, looksOf, MINE_CATEGORY, mineProject, ownProject, pickedTemplate, pickedVariant, PROJECT_CATEGORY, sameParams, scoreUrl, sfxProject, sfxSections, shown, THEMES, thumbIn, type GalleryBlock, type GalleryBlockVariant, type GalleryCombo, type Look, type GalleryIndex, type GalleryRecipe, type GallerySfx, type GalleryStyle, type OwnProject, type Tab } from './gallery.ts';
 import type { GalleryCaption } from '@tellcut/protocol';
 import type { AddAnswer, GalleryAdd } from './gallery-link.ts';
@@ -233,7 +234,8 @@ function ClipDetail({ f }: { f: ClipFx }) {
 const CLIP_ICON: Record<string, (p: { size?: number }) => preact.JSX.Element> = { 'clip.follow': IconFaceSticker, 'clip.avoidBurned': IconCaptionOut };
 
 function SfxDetail({ s, plays, to }: { s: GallerySfx; plays: number; to?: ToProject }) {
-  const [params, setParams] = useParams(s.type), [n, setN] = useState(0), x = shown(s.type, s);
+  const [settings, setParams] = useParams(s.type), [n, setN] = useState(0), x = shown(s.type, s);
+  const params = librarySound(s, settings);
   return (
     <section class="g-detail" data-detail={s.type}>
       <Head label={x.label} name={s.type} />
@@ -248,19 +250,25 @@ function SfxDetail({ s, plays, to }: { s: GallerySfx; plays: number; to?: ToProj
 }
 
 /** keyed by the style: the seed, tempo and key typed for one style must not carry over to the next one picked */
+function ScoreTone({ soft, change }: { soft: boolean; change: (v: boolean) => void }) {
+  return <label><input type="checkbox" checked={soft} onChange={e => change(e.currentTarget.checked)} /> {t('gallery.softTone')}</label>;
+}
+
 function StyleDetail({ s }: { s: GalleryStyle }) {
+  const [soft, setSoft] = useState(false);
   const [seed, setSeed] = useState(1), [bpm, setBpm] = useState(''), [key, setKey] = useState(''), x = shown(`style:${s.id}`, s);
   return (
     <section class="g-detail" data-detail={s.id}>
       <Head label={x.label} name={s.id} id={`style:${s.id}`} />
       <p class="g-doc">{x.doc}</p>
-      <p class="dim">{t(s.origin === 'library' ? 'gallery.originLibrary' : 'gallery.originBuiltin')}; {t('gallery.styleInfo', { bpm: s.defaults.bpm, key: s.defaults.key })}<code>c.score('{s.id}')</code></p>
+      <p class="dim">{t(s.origin === 'library' ? 'gallery.originLibrary' : 'gallery.originBuiltin')}; {t('gallery.styleInfo', { bpm: s.defaults.bpm, key: s.defaults.key })}<code>c.score('{s.id}'{soft ? ", { tone: 'soft' }" : ''})</code></p>
       <div class="g-bar">
         <label>seed <input type="number" value={seed} min={1} onChange={(e) => setSeed(Number((e.target as HTMLInputElement).value) || 1)} /></label>
         <label>{t('gallery.tempo')} <input type="number" placeholder={String(s.defaults.bpm)} value={bpm} onChange={(e) => setBpm((e.target as HTMLInputElement).value)} /></label>
+        <ScoreTone soft={soft} change={setSoft} />
         <label>{t('gallery.key')} <input placeholder={s.defaults.key} value={key} onChange={(e) => setKey((e.target as HTMLInputElement).value.trim())} /></label>
       </div>
-      <audio controls preload="none" src={scoreUrl(s.id, { seed, bpm: Number(bpm) || undefined, key: key || undefined })} />
+      <audio controls preload="none" src={scoreUrl(s.id, { seed, soft, bpm: Number(bpm) || undefined, key: key || undefined })} />
       <p class="dim">{t('gallery.scoreNote')}</p>
     </section>
   );
@@ -433,14 +441,15 @@ function MineDetail({ b, all, lib, onChanged, navigate, ask, onAsked, to }: { b:
 }
 
 function MineStyleDetail({ s, lib, onChanged, navigate, ask, onAsked }: { s: LibraryStyleInfo; lib: GalleryLibrary; onChanged: () => void; navigate: (url: string) => void; ask: number; onAsked: () => void }) {
+  const [soft, setSoft] = useState(false);
   const [seed, setSeed] = useState(1), id = `mine-style:${s.id}`;
   return (
     <section class="g-detail" data-detail={id}>
       <header class="g-head"><h2>{s.name}</h2><span class="g-sub">{fromLine(s)}</span></header>
       <p class="g-doc">{s.desc || <span class="dim">{t('gallery.noDoc')}</span>}</p>
-      <p class="dim">{t('gallery.styleInfo', { bpm: s.defaults.bpm, key: s.defaults.key })}</p>
-      <div class="g-bar"><label>seed <input type="number" value={seed} min={1} onChange={(e) => setSeed(Number((e.target as HTMLInputElement).value) || 1)} /></label></div>
-      <audio controls preload="none" src={scoreUrl(s.id, { seed })} />
+      <p class="dim">{t('gallery.styleInfo', { bpm: s.defaults.bpm, key: s.defaults.key })}<code>c.score('{s.id}'{soft ? ", { tone: 'soft' }" : ''})</code></p>
+      <div class="g-bar"><ScoreTone soft={soft} change={setSoft} /><label>seed <input type="number" value={seed} min={1} onChange={(e) => setSeed(Number((e.target as HTMLInputElement).value) || 1)} /></label></div>
+      <audio controls preload="none" src={scoreUrl(s.id, { seed, soft })} />
       <p class="dim">{t('lib.styleUse')}</p>
       <MineActions key={id} kind="styles" slug={s.slug} type={s.id} name={s.name} desc={s.desc} group={[]} lib={lib} onChanged={onChanged} navigate={navigate} ask={ask} onAsked={onAsked} />
     </section>

@@ -706,6 +706,7 @@ export const ja: Record<Key, string> = {
   'gallery.listenAgain': 'もう一度聴く',
   'gallery.originLibrary': 'スタイルライブラリ',
   'gallery.originBuiltin': '内蔵',
+  'gallery.softTone': '柔らかい音色',
   'gallery.styleInfo': '既定 {bpm} BPM、{key}。cut.ts：',
   'gallery.tempo': 'テンポ',
   'gallery.key': '調',

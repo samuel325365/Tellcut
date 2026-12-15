@@ -129,7 +129,7 @@ export async function galleryIndex(plugins: Plugin[], library = SCORE_LIBRARY): 
 }
 
 /** composes a preview in a child process (score-child.ts), so the server keeps answering meanwhile; a refused one throws its reason */
-function compose(a: { style: string; library: string; seed: number; bpm?: number; key?: string; file: string }): Promise<void> {
+function compose(a: { style: string; library: string; seed: number; tone?: 'soft'; bpm?: number; key?: string; file: string }): Promise<void> {
   const child = fileURLToPath(new URL('./score-child.ts', import.meta.url));
   return new Promise((resolve, reject) => {
     const p = spawn(process.execPath, ['--import', 'tsx', child, JSON.stringify(a)], { cwd: TELLCUT_ROOT, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
@@ -180,6 +180,9 @@ export function galleryRoutes(r: Router, o: { plugins: Plugin[]; projectsDir: st
   // a 12-second preview of a music style; the same request comes from the cache
   r.get('/api/gallery/score/:style', async (req, res, { style }, url) => {
     const id = style.replace(/\.wav$/, ''), seed = num(url.searchParams.get('seed')) ?? 1, bpm = num(url.searchParams.get('bpm')), key = url.searchParams.get('key') || undefined;
+    const requested = url.searchParams.get('tone');
+    if (requested && requested !== 'classic' && requested !== 'soft') throw new HttpError(400, 'Unknown score tone');
+    const tone = requested === 'soft' ? 'soft' : undefined;
     // a shared style, or one of the user's own (spec 2026-10-29-my-library §3.4): composed from the folder it is in
     const shared = o.library ?? SCORE_LIBRARY, mine = stylesDir(libraryRoot(o.projectsDir));
     // own keys only: "constructor" is on every object's prototype and is no style
@@ -189,13 +192,13 @@ export function galleryRoutes(r: Router, o: { plugins: Plugin[]; projectsDir: st
     const library = own && resolve(own.file).startsWith(resolve(mine) + sep) ? mine : shared;
     // a style from a file is named by its content too: one replaced in My blocks (or edited) under the same id is composed afresh
     const version = own ? `-${createHash('sha1').update(readFileSync(own.file)).digest('hex').slice(0, 8)}` : '';
-    const head = `score-${library === mine ? 'mine-' : ''}${id}`, tail = `-${seed}-${bpm ?? 'd'}-${(key ?? 'd').replace(/[^\w#]/g, '')}.wav`;
+    const head = `score-${library === mine ? 'mine-' : ''}${id}`, tail = `${tone ? '-soft' : ''}-${seed}-${bpm ?? 'd'}-${(key ?? 'd').replace(/[^\w#]/g, '')}.wav`;
     const dir = join(o.projectsDir, '_gallery'), file = join(dir, `${head}${version}${tail}`);
     // the same preview asked twice at once (a double click) is composed once
     if (!existsSync(file)) {
       let job = composing.get(file);
       if (!job) {
-        job = compose({ style: id, library, seed, bpm, key, file }).then(() => { if (version) dropOlder(dir, head, tail, file); }).finally(() => composing.delete(file));
+        job = compose({ style: id, library, seed, tone, bpm, key, file }).then(() => { if (version) dropOlder(dir, head, tail, file); }).finally(() => composing.delete(file));
         composing.set(file, job);
       }
       await job;

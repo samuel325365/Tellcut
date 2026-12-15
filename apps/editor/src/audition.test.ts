@@ -2,6 +2,18 @@ import { fixture } from '@tellcut/engine/test-fixture';
 import { materialOf, planAudition } from './audition.ts';
 import { setLang } from './i18n/lang.ts';
 
+test('new library sounds use soft playback while explicit and in-place classic sounds stay classic', () => {
+  const registry: any = { sfx: () => ({ type: 'common.page', params: [{ key: 'texture', default: 'classic' }], duration: () => 0.42 }) };
+  const sound = (inPlace: boolean, params = {}) => {
+    const p = fixture();
+    planAudition(p, { kind: 'sfx', type: 'common.page', params }, 0, { registry, inPlace }).recipe(p);
+    return (p.tracks.at(-1)!.items[0] as any).params;
+  };
+  expect(sound(false)).toEqual({ texture: 'soft' });
+  expect(sound(false, { texture: 'classic' })).toEqual({ texture: 'classic' });
+  expect(sound(true)).toEqual({});
+});
+
 test('a timeline item gives back its raw material: the source or music it uses, an effect with its own settings', () => {
   const p: any = fixture();
   p.tracks.push({ id: 'ov', kind: 'overlay', items: [{ id: 't1', type: 'x.title', start: 3, end: 5.5, params: { text: 'hi' }, transform: { x: 0.1, y: 0, scale: 2, ox: 0.5, oy: 0.5 } }] });

@@ -185,6 +185,11 @@ test('a music style preview is generated once and then served from the cache; an
     expect(cached).toHaveLength(1);
     await fetch(`${base}/api/gallery/score/lofi.wav?seed=3`);
     expect(readdirSync(join(projectsDir, '_gallery'))).toEqual(cached);
+    const soft = await fetch(`${base}/api/gallery/score/lofi.wav?seed=3&tone=soft`);
+    expect(soft.status).toBe(200);
+    expect(Buffer.from(await soft.arrayBuffer()).equals(bytes)).toBe(false);
+    expect(readdirSync(join(projectsDir, '_gallery'))).toHaveLength(2);
+    expect((await fetch(`${base}/api/gallery/score/lofi.wav?tone=other`)).status).toBe(400);
     expect((await fetch(`${base}/api/gallery/score/nope.wav`)).status).toBe(404);
     expect((await fetch(`${base}/api/gallery/score/constructor.wav`)).status).toBe(404);   // a name every object has is no style
     expect((await fetch(`${base}/api/gallery/score/lofi.wav?bpm=999`)).status).toBe(400);

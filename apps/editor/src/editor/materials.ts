@@ -5,7 +5,7 @@
 //   magnetic film, ending with the film (toEnd) when it reaches the film's end
 // - a sound effect: the length the sound says for its parameters; a block: 2 s, its Chinese words in the UI's language
 import { magneticTrack, withDefaults, type Project, type Registry } from '@tellcut/engine';
-import type { Material } from '../audition.ts';
+import { librarySound, type Material } from '../audition.ts';
 import type { EditorState, PeakInfo } from '../store.ts';
 import { localValues } from '../i18n/values.ts';
 import type { DropKind } from '../timeline/drop.ts';
@@ -45,7 +45,7 @@ export function materialItem(p: Project, m: Material, t: number, c: { reg?: Regi
         } };
     }
     case 'sfx': {
-      const def = c.reg?.sfx(m.type), own = ownParams(def?.params, m.params);
+      const def = c.reg?.sfx(m.type), own = librarySound(def, ownParams(def?.params, m.params));
       const dur = def ? def.duration(withDefaults(def.params, own)) : 0.5;
       return { kind: 'sfx', item: { type: m.type, start: t, end: t + Math.max(dur, 1 / p.meta.fps), params: own, gain: 0 } };
     }

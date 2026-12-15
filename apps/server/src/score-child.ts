@@ -7,13 +7,13 @@ import { dirname } from 'node:path';
 import { loadStyles } from '@tellcut/media-node/score/local';
 import { encodeWav16, generateScore } from '@tellcut/media-node/score/render';
 
-const a = JSON.parse(process.argv[2]) as { style: string; library: string; seed: number; bpm?: number; key?: string; file: string };
+const a = JSON.parse(process.argv[2]) as { style: string; library: string; seed: number; tone?: 'soft'; bpm?: number; key?: string; file: string };
 // written beside it and renamed into place: the server serves any file at that name from then on, so one killed halfway (the
 // server stopped mid-request) must never leave half a wav there
 const tmp = `${a.file}.${process.pid}.tmp`;
 try {
   const lib = await loadStyles([a.library]);
-  const s = generateScore({ style: a.style, styles: lib.styles, length: 12, seed: a.seed, bpm: a.bpm, key: a.key });
+  const s = generateScore({ style: a.style, styles: lib.styles, length: 12, seed: a.seed, tone: a.tone, bpm: a.bpm, key: a.key });
   mkdirSync(dirname(a.file), { recursive: true });
   writeFileSync(tmp, encodeWav16(s.L, s.R, s.info.sampleRate));
   renameSync(tmp, a.file);

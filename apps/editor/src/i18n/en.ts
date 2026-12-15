@@ -706,6 +706,7 @@ export const en: Record<Key, string> = {
   'gallery.listenAgain': 'Play again',
   'gallery.originLibrary': 'Style library',
   'gallery.originBuiltin': 'Built-in',
+  'gallery.softTone': 'Soft tone',
   'gallery.styleInfo': 'Default {bpm} BPM, {key}. In cut.ts: ',
   'gallery.tempo': 'Tempo',
   'gallery.key': 'Key',

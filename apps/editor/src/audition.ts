@@ -33,6 +33,13 @@ const fit = (at: number, len: number, dur: number, inPlace = false) => {
 /** the preview's project may run longer than the real one (an audition is never saved) */
 const grow = (d: Project, dur: number) => { if (dur > d.meta.duration) d.meta.duration = dur; };
 
+/** New common sounds (including personal aliases) start soft. Omitted texture on
+ * a saved timeline always means the sound the original project was made with. */
+export function librarySound(def: { type: string; presetOf?: string; params: Array<{ key: string }> } | undefined, params: Record<string, unknown> = {}) {
+  return def && (def.presetOf ?? def.type).startsWith('common.') && def.params.some(d => d.key === 'texture')
+    ? { texture: 'soft', ...params } : params;
+}
+
 /** The material alone, from `at` (a library material earlier if that keeps it inside the project). */
 export function planAudition(p: Project, m: Material, at: number, o: { registry?: Pick<Registry, 'sfx' | 'item'>; musicLen?: number; inPlace?: boolean }): AuditionPlan {
   const dur = p.meta.duration, frame = 1 / p.meta.fps, inPlace = o.inPlace;
@@ -54,7 +61,7 @@ export function planAudition(p: Project, m: Material, at: number, o: { registry?
       } };
     }
     case 'sfx': {
-      const def = o.registry?.sfx(m.type), params = m.params ?? {};
+      const def = o.registry?.sfx(m.type), params = inPlace ? m.params ?? {} : librarySound(def, m.params);
       const f = fit(at, Math.max(def ? def.duration(withDefaults(def.params, params)) : (m.len ?? 0.5), frame), dur, inPlace), { start, end } = f;
       const name = def ? nameOf(m.type, def.label) : (soundFilePath(m) ?? m.type);
       return { from: start, until: Math.min(f.dur, end + 0.5), label: `SFX ${name}`, recipe: (d) => {
