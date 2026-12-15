@@ -32,6 +32,7 @@ export function toolOf(name: string, input: any): ChatTool {
 }
 
 export class StreamParser {
+  model?: string;
   private text = '';
   private ended = false;
   /** claude got as far as starting the session (it exists from here on, so the next message resumes it) */
@@ -41,6 +42,8 @@ export class StreamParser {
   push(line: string): ChatEvent[] {
     let e: any;
     try { e = JSON.parse(line); } catch { return []; }
+    const model = e?.type === 'assistant' ? e.message?.model : e?.type === 'system' && e.subtype === 'init' ? e.model : null;
+    if (typeof model === 'string' && model && model !== '<synthetic>') this.model = model;
     if (e?.type === 'system' && e.subtype === 'init') { this.initialized = true; return []; }
     // a new text block after earlier text (before or after tool calls): keep both, a blank line apart
     if (e?.type === 'stream_event' && e.event?.type === 'content_block_start' && e.event.content_block?.type === 'text' && this.text && !this.text.endsWith(GAP)) {

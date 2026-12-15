@@ -34,6 +34,7 @@ export const RECOVERED_NOTE = '（這段回覆是在 Tellcut 伺服器重新啟�
  * thread saw last (as turnCost does).
  */
 export function recoverReply(t: ChatThread, o: { home?: string; now?: number; quietMs?: number } = {}): ChatMessage | null {
+  if (t.engine === 'codex') return null; // Claude's log format and recovery apply only to Claude sessions.
   const msgs = t.messages, last = msgs.at(-1);
   const waiting = last?.role === 'user' ? last : last?.role === 'assistant' && last.status === 'interrupted' && !last.text && msgs.at(-2)?.role === 'user' ? msgs.at(-2)! : null;
   if (!waiting || !t.started) return null;

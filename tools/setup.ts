@@ -1,7 +1,7 @@
 // npm run setup (spec 2026-10-17-studio-handover §7): everything Tellcut needs on a new PC, inside tellcut/. Safe to run again:
 // what is there already is kept. tools/setup-boot.mjs has run npm ci before this (tsx comes with it).
-//   npm run setup                 install, then check everything (one tiny Claude request checks the login)
-//   npm run setup -- --no-login   the same without the Claude request
+//   npm run setup                 install, then check everything including local CLI login status
+//   npm run setup -- --no-login   the same without querying CLI login status
 // It prints in English, like examples.ts: the people who run it have just cloned Tellcut from GitHub (the other tools print Chinese).
 import { spawn } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FFMPEG, FFPROBE, loadProvidersConfig, locate, PY_PROJECT, runUv, TELLCUT_ROOT, UV, VENDOR_DIR, type ExeSpec } from '@tellcut/media-node';
-import { allChecks, CLAUDE_CHECK, checkClaudeLogin, hfCachedWhisper, MODEL_COMPLETE, modelsDir, table, TEST_WHISPER_MODEL, whisperModelDir, whisperModelName } from './setup/checks.ts';
+import { allChecks, hfCachedWhisper, MODEL_COMPLETE, modelsDir, table, TEST_WHISPER_MODEL, whisperModelDir, whisperModelName } from './setup/checks.ts';
 import { ensureModelFile, ensureVendor, readModelList, readVendorList, VendorInUse } from './setup/vendor.ts';
 import { parseArgs, printFailure } from './args.ts';
 
@@ -102,8 +102,7 @@ async function main() {
   await npm(['run', 'build:editor']);
 
   step('Checking');
-  const checks = await allChecks({ whisperModel: model });
-  if (login && checks.every((c) => c.name !== CLAUDE_CHECK || c.ok)) checks.push(await checkClaudeLogin());
+  const checks = await allChecks({ whisperModel: model, login });
   console.log('\n' + table(checks));
   if (checks.some((c) => !c.ok)) process.exit(1);
 }

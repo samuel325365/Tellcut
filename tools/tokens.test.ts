@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { formatLine, formatSubagents, formatTotals, sessionAndSubagents, sumChat, sumSession, type Totals } from './tokens.ts';
+import { chatReport, formatLine, formatSubagents, formatTotals, sessionAndSubagents, sumChat, sumSession, type Totals } from './tokens.ts';
 
 /** one model message of a session file: input 0, `w` cache writes (`w1` of them 1-hour), `r` cache reads, 1000 output */
 const m = (id: string, w: number, w1: number, r: number, model = 'claude-opus-5-5') => JSON.stringify({ type: 'assistant', message: { id, model,
@@ -19,6 +19,69 @@ test('a chat thread: replies with usage are added up; replies without it are cou
   expect(t).toEqual({ replies: 3, measured: 2, input: 3, cacheWrite: 30, cacheRead: 300, output: 3000, cost: 0.42, priced: 1 });
   expect(formatTotals(t)).toContain('改用 Claude API 約 US$0.42（1 則有 API 換算紀錄；訂閱方案不另外收費）');
 });
+
+function chatFixture() {
+  const root = mkdtempSync(join(tmpdir(), 'usage-'));
+  const save = (id: string, sessionId: string, messages: unknown[]) => {
+    const dir = id.startsWith('home-') ? join(root, '_home') : join(root, id, '.history/chat');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, id.startsWith('home-') ? id + '.json' : 'chat.json'), JSON.stringify({ sessionId, engine: 'codex', messages }));
+  };
+  const usage = { input: 100, cacheWrite: 0, cacheRead: 900, output: 500 };
+  const codex = { role: 'assistant', time: 't1', usage: { ...usage, engine: 'codex', model: 'gpt-6.3-astra', reasoning: 400, cost: 0.003456, costKind: 'estimated' } };
+  return { root, save, usage, codex };
+}
+
+test('the all-chats report counts moved turns once, itemizes prices and separates legacy replies from Codex', () => {
+  const { root, save, usage, codex } = chatFixture();
+  save('film', 's1', [codex, { role: 'assistant', usage: { ...usage, cost: 0.1 } }]);
+  save('home-000001', 's1', [codex]); // a handover in progress
+  save('home-000002', 's2', [{ role: 'assistant', notice: { kind: 'moved' } }]);
+  save('home-000003', 's3', [{ role: 'user' }, { role: 'assistant', engine: 'codex', status: 'interrupted' }]);
+  save('other', 's4', [{ role: 'assistant', usage: { ...usage, engine: 'codex', model: 'untabled' } }]);
+  save('_scratch', 's5', [codex]);
+  const report = chatReport(root, '--all');
+  expect(report).toContain('回覆 4 則（3 則有用量紀錄）');
+  expect(report).toMatch(/合計 +4,500/);
+  expect(report).toContain('輸出已包含 400 個推理 tokens');
+  expect(report).toContain('US$0.103456（2/4 則已計價）');
+  expect(report).toContain('依費率估算 1 則，共 US$0.003456');
+  expect(report).toContain('引擎回報 1 則，共 US$0.10');
+  expect(report).toContain('1 則有用量但未計價，1 則沒有用量紀錄');
+  expect(report).toMatch(/Codex · gpt-6\.3-astra +1\/1 .*1,500 tokens/);
+  expect(report).toMatch(/Claude Code · 模型未記錄 +1\/1 .*1,500 tokens/);
+  expect(report).toMatch(/film +2\/2 .*3,000 tokens/);
+  expect(report).toMatch(/首頁 +0\/1 .*無可用價格/);
+  expect(report).not.toContain('_scratch');
+  expect(chatReport(root, 'home')).toContain('回覆 2 則（1 則有用量紀錄）');
+  expect(chatReport(root, 'film')).not.toContain('untabled');
+});
+
+test('unknown costs, damaged files, invalid token counts and an empty archive cannot look like free use', () => {
+  const { root, save, usage } = chatFixture();
+  expect(chatReport(root, '--all')).toContain('沒有已儲存的回覆');
+  save('trip', 's1', [
+    { role: 'assistant', usage: { ...usage, engine: 'codex', model: 'unknown' } },
+    { role: 'assistant', usage: { ...usage, input: -1, cost: 0.2 } },
+  ]);
+  mkdirSync(join(root, '_home'));
+  writeFileSync(join(root, '_home', 'chat.json'), '{');
+  const report = chatReport(root, '--all');
+  expect(report).toContain('略過 1 份無法讀取的紀錄');
+  expect(report).toContain('1 則有用量但未計價，1 則沒有用量紀錄');
+  expect(report).not.toContain('US$');
+  expect(report).not.toContain('Claude API');
+  expect(() => chatReport(root, 'missing')).toThrow('找不到');
+  expect(() => chatReport(root, '../trip')).toThrow('專案名稱不正確');
+});
+
+test('the all-chats switch cannot be combined with a project or a raw session', () => {
+  for (const args of [['--all', 'home'], ['--all', '--session', 'missing.jsonl']]) {
+    const p = spawnSync(process.execPath, ['--import', 'tsx', join(import.meta.dirname, 'tokens.ts'), ...args], { encoding: 'utf8' });
+    expect(p.status).toBe(2);
+    expect(p.stderr).toContain('--all');
+  }
+}, 30_000);
 
 test('a Claude Code session file: one count per model message (its streamed lines repeat the usage), bad lines skipped', () => {
   const u = (o: number) => ({ input_tokens: 1, cache_creation_input_tokens: 2, cache_read_input_tokens: 3, output_tokens: o });

@@ -24,7 +24,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS-161412?style=for-the-badge" alt="Windows · macOS">
   <img src="https://img.shields.io/badge/Node.js-24-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 24">
-  <img src="https://img.shields.io/badge/Agent-Claude%20Code-d97757?style=for-the-badge&logo=claude&logoColor=white" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Agent-Codex%20%C2%B7%20Claude%20Code-176357?style=for-the-badge" alt="Codex · Claude Code">
   <img src="https://img.shields.io/badge/UI-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-d8b88a?style=for-the-badge" alt="English · 中文 · 日本語">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161412?style=for-the-badge" alt="MIT 授權"></a>
 </p>
@@ -205,14 +205,14 @@
 **需要**
 
 - **Windows 10 或 11**（64 位元），或 **macOS 14 以上**（Apple 晶片；在 macOS 26 上測過）
-- **Claude 帳號**：Pro、Max、Team、Enterprise 方案或 Claude API 帳號都可以。剪片的 Agent 是 Claude Code，用的是你自己的帳號（見[用量與費用](#用量與費用)）
+- **已登入的剪輯助手**。預設使用有 GPT-6.3 Astra 權限的 [Codex CLI](https://developers.openai.com/codex/cli/)，也可以選 [Claude Code](https://code.claude.com/docs/en/setup)。詳見[用量與費用](#用量與費用)。
 - 約 **4 GB** 硬碟空間和網路（第一次安裝要下載約 2 GB）
 
 Node.js、Google Chrome、Python、ffmpeg 這些，下面兩種裝法都會幫你處理。
 
-### 方法一：請 Claude Code 幫你裝（推薦）
+### 方法一　請程式助手幫忙安裝
 
-Claude Code 是在終端機裡用的 Claude，能直接在你的電腦上下載、安裝、跑指令，遇到錯誤也會自己修。網頁版的 claude.ai 碰不到你的電腦，只能教你步驟，沒辦法代裝。
+已經登入 Codex 或 Claude Code 的話，打開該助手，直接跳到第 5 步。
 
 1. **打開終端機**：
    - **Windows**：打開 PowerShell：按開始鍵，輸入 `PowerShell`，按 Enter。不用以系統管理員身分執行。
@@ -221,34 +221,26 @@ Claude Code 是在終端機裡用的 Claude，能直接在你的電腦上下載�
      ```bash
      /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
      ```
-2. **安裝 Claude Code**：貼上這一行，按 Enter。
+2. 安裝 [Node.js](https://nodejs.org/) 24 以上版本，才能使用 npm 指令。
+3. 安裝 Codex CLI，再用 ChatGPT 登入。
 
-   Windows：
-
-   ```powershell
-   irm https://claude.ai/install.ps1 | iex
+   ```sh
+   npm install -g @openai/codex
+   codex login
    ```
 
-   Mac：
-
-   ```bash
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-
-   裝完輸入 `claude --version`，出現版本號就是裝好了；說找不到 `claude` 的話，關掉視窗再開一個。Windows 也可以改用 `winget install Anthropic.ClaudeCode`（[官方安裝說明](https://code.claude.com/docs/en/setup)）。
-3. **登入**：輸入 `claude`，按 Enter，照畫面在瀏覽器登入你的 Claude 帳號。
-4. **選 Opus 5.5**：在 Claude Code 裡輸入 `/model opus`，按 Enter。我們建議用 Opus 5.5，Tellcut 的安裝和剪片都是用它測的。Opus 5.5 要 Claude Code 2.1.280 以上，版本太舊就先在終端機跑 `claude update`。
+4. 執行 `codex` 開始對話。若想用 Claude Code 安裝，請依[官方指南](https://code.claude.com/docs/en/setup)安裝，接著執行 `claude` 並登入。
 5. **把這段話貼給它**（Windows 和 Mac 都是同一段）：
 
    ```text
    請幫我安裝 Tellcut：https://github.com/samuel325365/Tellcut
    照 repo 裡的 INSTALL.md 做。如果缺 Node.js 24 以上或 Google Chrome，先用 winget 幫我裝好。
    如果是 Mac，改照它的「On a Mac」那一節：終端機找不到 brew 就先把 Homebrew 加進 PATH，再用 Homebrew 裝 node@24（並加進 ~/.zshrc 的 PATH）、Google Chrome 和 ffmpeg-full；缺 Xcode 命令列工具就跑 xcode-select --install，等我按完它跳出的視窗。
-   把 repo 下載到我的使用者資料夾裡的 Tellcut，跑 npm run setup，最後用 npm run doctor 確認每一項都打勾。
+   請把 repo 下載到我的使用者資料夾裡的 Tellcut，執行 npm run setup，最後用 npm run doctor 確認環境。只需要一個可用的聊天引擎。
    遇到錯誤就修好再繼續。全部好了之後，告訴我以後要怎麼打開 Tellcut。
    ```
 
-   Claude Code 每做一件事會先問你可不可以，看過再按允許。全部大約 15～30 分鐘，大多花在下載。
+   請確認程式助手要執行的指令再授權。安裝時間大多花在下載。
 6. **打開 Tellcut**：之後每次要用，在終端機（PowerShell，Mac 是「終端機」）裡跑：
 
    ```
@@ -258,11 +250,9 @@ Claude Code 是在終端機裡用的 Claude，能直接在你的電腦上下載�
 
    再用瀏覽器打開 <http://127.0.0.1:5174/editor/>。用的時候終端機視窗要開著，關掉 Tellcut 就停了。
 
-**用 Codex 或其他 AI 程式助手也能裝**：把第 5 步那段話貼給它就行。不過 Tellcut 裡剪片的 Agent 一定是 Claude Code，第 2～3 步還是要做。
-
 ### 方法二：自己裝
 
-1. 裝好 [Node.js](https://nodejs.org/) 24 以上（選 LTS）、[Google Chrome](https://www.google.com/chrome/) 和 [Claude Code](https://code.claude.com/docs/en/setup)，在終端機跑一次 `claude` 登入。Mac 照 [INSTALL.md › On a Mac](INSTALL.md#on-a-mac) 列的裝：用 Homebrew 裝 `node@24` 和 `ffmpeg-full`，再加上 Xcode 命令列工具。
+1. 安裝 [Node.js](https://nodejs.org/) 24 以上版本、[Google Chrome](https://www.google.com/chrome/) 和下方任一聊天引擎。Mac 請另參考 [INSTALL.md 的 On a Mac 段落](INSTALL.md#on-a-mac)。
 2. 下載 Tellcut：有裝 Git（[Windows 版](https://git-scm.com/downloads/win)；Mac 裝好 Xcode 命令列工具就有）就跑 `git clone https://github.com/samuel325365/Tellcut.git`；沒有的話，在 GitHub 頁面按綠色的「**Code**」→「**Download ZIP**」，解壓縮。用 git 下載，之後更新比較方便。
 3. 在 Tellcut 資料夾打開終端機（Windows：在資料夾空白處按右鍵 →「**在終端機中開啟**」；Mac：在「終端機」裡 `cd` 到資料夾）。先跑一次這個，它會自動下載需要的工具和模型（約 10～20 分鐘）：
 
@@ -276,13 +266,16 @@ Claude Code 是在終端機裡用的 Claude，能直接在你的電腦上下載�
    npm run server
    ```
 
-完整步驟和疑難排解在 **[INSTALL.md](INSTALL.md)**（英文）。出問題時先跑 `npm run doctor`，它會列出哪裡沒裝好、怎麼修；也可以直接在 Claude Code 裡說「Tellcut 打不開，幫我看看」。
+完整步驟及疑難排解收錄於 [INSTALL.md](INSTALL.md)（英文）。執行 `npm run doctor` 即可檢查程式和登入狀態，不會消耗模型 tokens。
 
 **更新**：用 git 下載的，在 Tellcut 資料夾跑 `git pull`，再跑一次 `npm run setup`。
 
 ### 用哪個模型
 
-Tellcut 的 Agent 用 Claude Code 的**預設模型**。Pro、Max、Team、Enterprise 和 Claude API 帳號現在的預設都是 **Opus 5.5**，也就是我們建議的模型，不用另外設定。頁面裡的對話不會讀你 Claude Code 的個人設定，所以在終端機用 `/model` 換成別的模型，不會影響 Tellcut。
+在首頁或專案的對話框選擇引擎，再送出訊息。只需要安裝並登入想使用的引擎。
+
+- 預設為 **GPT-6.3 Astra**。執行 `npm install -g @openai/codex` 安裝 Codex CLI，再用 `codex login` 登入。Tellcut 用 `codex exec --json` 啟動[非互動模式](https://developers.openai.com/codex/noninteractive/)，模型固定為 `gpt-6.3-astra`。可用 `codex login status` 確認登入狀態，模型使用權限取決於帳號。
+- **Claude Code** 使用 `claude -p` 和 Claude Code 的預設模型。請依[官方指南](https://code.claude.com/docs/en/setup)安裝，執行 `claude` 登入後，在 Tellcut 選擇 Claude Code。
 
 ### 剪第一支片
 
@@ -290,7 +283,7 @@ Tellcut 的 Agent 用 Claude Code 的**預設模型**。Pro、Max、Team、Enter
 
 介面有中文、English、日本語三種，首頁右上角的「中 / EN / 日」可以切換；編輯器裡的按鈕字固定是英文，說明跟著語言走。
 
-> 素材和成品都留在你的電腦裡；跟 Agent 對話時，你的訊息和它需要看的畫面會送到 Anthropic。
+> 專案檔案儲存在本機。對話時，訊息、需要分析的畫面及相關專案資訊可能會傳給所選引擎的服務商 OpenAI 或 Anthropic。
 
 ---
 
@@ -310,7 +303,7 @@ npm run examples -- meet-tellcut
 
 除了你自己的素材，Agent 還能從網路上的素材庫和資料庫找圖、影片、音效、配樂和地圖。大部分不用申請就能用；少數要你自己申請一把免費的 key，沒填的話只是那個來源不能用，其他照常。
 
-> 這裡說的 key 跟 Claude 無關。Agent 用的是你在 Claude Code 登入的帳號，不需要另外的 Claude API key。旁白（Microsoft Edge 的線上語音）、語音轉文字（在你電腦上跑的 Whisper）和配樂（依片長自動作曲）也都內建，不用任何 key。想改用 ElevenLabs 的聲音配旁白，看下面的 [ElevenLabs 旁白](#elevenlabs-旁白)（這個要另外的 key）。
+> 外部素材來源的金鑰和聊天引擎的登入帳號分開管理。旁白（Microsoft Edge 的線上語音）、語音轉文字（在你電腦上跑的 Whisper）和配樂（依片長自動作曲）也都內建，不用任何 key。想改用 ElevenLabs 的聲音配旁白，看下面的 [ElevenLabs 旁白](#elevenlabs-旁白)（這個要另外的 key）。
 
 Agent 下載的每個檔案，出處和授權都會記在專案裡，`npm run tellcut -- assets credits <專案>` 會把它們整理成專案資料夾裡的 `media/CREDITS.md`。**要公開發表或商用之前，請看一下授權欄**：寶可夢、動漫、遊戲、哈利波特這類的圖，版權屬於原公司。
 
@@ -402,16 +395,15 @@ Agent 下載的每個檔案，出處和授權都會記在專案裡，`npm run te
 
 ## 用量與費用
 
-Tellcut 本身免費。Agent 用的是你自己的 Claude 登入，用量怎麼算看你怎麼登入：
+Tellcut 顯示每次回覆的 token 用量與整段對話的合計。GPT-6.3 Astra 的美元金額依 [OpenAI API 費率](https://developers.openai.com/api/docs/pricing/)估算。Claude Code 提供費用資料時，會顯示它回報的金額。訂閱額度與實際收費以各服務商的帳單為準。
 
-- **訂閱方案（Pro／Max）**：不另外收費，只算進方案的用量額度。
-- **API key**：照 Claude API 價格按 token 計費。
+在首頁或編輯器輸入框右下方選擇引擎。瀏覽器會記住新對話的偏好，已開始的對話沿用上次的引擎。切換後會建立獨立的模型工作階段，帶入最近最多 6 則已完成對話的文字，每則最多 900 個字元。原始聊天紀錄仍留在 Tellcut。若不想把先前的文字帶給另一家服務商，請先開新對話。
 
-每則回覆下面會顯示它用了多少 token；整串對話的合計旁邊還會顯示，改走 Claude API 計價大約多少錢。
+點擊回覆下方的用量即可展開明細。快取讀取和寫入已從新輸入中分開，推理 token 已含在輸出。Codex 續聊回傳累計值，Tellcut 只計入與上一輪的差額。CLI 沒有提供逐次請求的上下文長度或快取期限，因此採用標準短上下文和 30 分鐘快取寫入費率。工具使用費、訂閱、折扣、加價及長上下文費率不在估算內。
 
-| 參考（在頁面對話裡做的） | token | 照 Claude API 價格 |
-|---|---|---|
-| 一支 1 分鐘左右的旅遊短片 | 約 250～550 萬 | 約 US$2～3 |
+在 Tellcut 資料夾執行 `npm run tokens -- --all`，可依模型、引擎和專案查看所有保留的聊天紀錄。單一專案可用 `npm run tokens -- <專案名稱>`。中斷或缺少用量紀錄的回覆可能無法計價。清除對話也會移除這部分統計。
+
+用 `npm run tokens -- <專案>` 查單一專案，或用 `npm run tokens -- --all` 彙整所有已儲存對話。部分回覆若缺少用量資料，合計可能不完整。
 
 ## 目前的限制
 
@@ -436,7 +428,7 @@ tellcut/
 ├── apps/
 │   ├── player/        唯一的畫面實作：編輯器預覽、輸出、check、golden 圖都跑它
 │   ├── editor/        瀏覽器裡的時間軸編輯器
-│   └── server/        本機伺服器、頁面聊天（每則訊息起一個 headless Claude Code）
+│   └── server/        本機伺服器與聊天功能，可選 Codex 或 Claude Code
 ├── packages/
 │   ├── engine/        project.json 的 schema、合成器、編輯指令、混音計畫
 │   ├── plugin-common/ 共用積木（字幕、標題、特效、3D…）和它們的 golden 圖

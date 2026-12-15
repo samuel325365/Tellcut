@@ -21,6 +21,8 @@ beforeAll(async () => {
   };
   ({ app, base, browser, page } = await startEditor({ root, setup, viewport: { width: 1400, height: 860 },
     app: { claude: FAKE, libraryThumb: async () => {}, presetPoster: async (_o, out) => { writeFileSync(out, 'JPG'); } } }));
+  // This fixture injects a Claude CLI that writes the draft. Never send this task to an installed engine.
+  await page.addInitScript(() => localStorage.setItem('tellcut.chat.engine', 'claude'));
 }, 120000);
 
 afterAll(async () => { await stopEditor(root, { browser, app }); delete process.env.FAKE_CLAUDE_PROJECTS; });
@@ -28,6 +30,7 @@ afterAll(async () => { await stopEditor(root, { browser, app }); delete process.
 test('Save as preset: the agent drafts, the user trims the points, the preset shows on the home page', async () => {
   await openProject(page, base, 'trip');
   await page.click('[data-tab="chat"]');
+  expect(await page.inputValue('[data-chat-engine]')).toBe('claude');
   await page.click('[data-save-preset]');
   await page.waitForSelector('[data-save-preset-dialog="save"]', { timeout: 30000 });
   expect(await page.inputValue('[data-preset-name]')).toBe('我的短片');

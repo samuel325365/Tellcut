@@ -24,7 +24,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS-161412?style=for-the-badge" alt="Windows · macOS">
   <img src="https://img.shields.io/badge/Node.js-24-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 24">
-  <img src="https://img.shields.io/badge/Agent-Claude%20Code-d97757?style=for-the-badge&logo=claude&logoColor=white" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Agent-Codex%20%C2%B7%20Claude%20Code-176357?style=for-the-badge" alt="Codex · Claude Code">
   <img src="https://img.shields.io/badge/UI-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-d8b88a?style=for-the-badge" alt="English · 中文 · 日本語">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161412?style=for-the-badge" alt="MIT ライセンス"></a>
 </p>
@@ -205,14 +205,14 @@
 **必要なもの**
 
 - **Windows 10 または 11**（64 ビット）、または **macOS 14 以降**（Apple シリコン。macOS 26 で動作確認）
-- **Claude アカウント**：Pro、Max、Team、Enterprise プラン、または Claude API アカウント。編集するエージェントは Claude Code で、あなた自身のアカウントで動きます（[使用量と料金](#使用量と料金)を参照）
+- **サインイン済みの編集アシスタント**。標準は GPT-6.3 Astra にアクセスできる [Codex CLI](https://developers.openai.com/codex/cli/) です。[Claude Code](https://code.claude.com/docs/en/setup) も使えます。詳しくは[使用量と料金](#使用量と料金)をご覧ください。
 - 約 **4 GB** の空き容量とインターネット接続（最初のインストールで約 2 GB をダウンロードします）
 
 Node.js、Google Chrome、Python、ffmpeg などは、下のどちらの方法でも自動で用意されます。
 
-### 方法 1：Claude Code にインストールしてもらう（おすすめ）
+### 方法 1　コーディングアシスタントにインストールを頼む
 
-Claude Code はターミナルで動く Claude です。あなたのパソコンでダウンロード、インストール、コマンドの実行ができ、エラーが出ればその場で直してくれます。ウェブ版の Claude（claude.ai）はあなたのパソコンに触れられないので、手順を教えることしかできません。
+Codex または Claude Code にサインイン済みなら、そのアシスタントを開き、手順 5 に進んでください。
 
 1. **ターミナルを開く**：
    - **Windows**：PowerShell を開きます。スタートキーを押して `PowerShell` と入力し、Enter。管理者として実行する必要はありません。
@@ -221,34 +221,26 @@ Claude Code はターミナルで動く Claude です。あなたのパソコン
      ```bash
      /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
      ```
-2. **Claude Code をインストール**：この 1 行を貼り付けて Enter。
+2. npm を使うため、[Node.js](https://nodejs.org/) 24 以降をインストールします。
+3. Codex CLI をインストールし、ChatGPT でサインインします。
 
-   Windows：
-
-   ```powershell
-   irm https://claude.ai/install.ps1 | iex
+   ```sh
+   npm install -g @openai/codex
+   codex login
    ```
 
-   Mac：
-
-   ```bash
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-
-   続けて `claude --version` と入力し、バージョン番号が出ればインストール完了です。`claude` が見つからないと言われたら、ウィンドウを閉じて開き直してください。Windows では `winget install Anthropic.ClaudeCode` でも入れられます（[公式のセットアップガイド](https://code.claude.com/docs/en/setup)）。
-3. **サインイン**：`claude` と入力して Enter を押し、開いたブラウザで Claude アカウントにサインインします。
-4. **Opus 5.5 を選ぶ**：Claude Code で `/model opus` と入力して Enter。おすすめは Opus 5.5 で、Tellcut のインストールも編集もこのモデルで確認しています。Opus 5.5 には Claude Code 2.1.280 以降が必要です。古い場合は先にターミナルで `claude update` を実行してください。
+4. `codex` を実行して会話を開始します。Claude Code に依頼したい場合は、[公式ガイド](https://code.claude.com/docs/en/setup)に従ってインストールし、`claude` を実行してサインインします。
 5. **これを貼り付けて送る**（Windows でも Mac でも同じ文章です）：
 
    ```text
    Tellcut をインストールしてください：https://github.com/samuel325365/Tellcut
    リポジトリの INSTALL.md のとおりに進めてください。Node.js 24 以降か Google Chrome がなければ、先に winget で入れてください。
    Mac の場合は「On a Mac」の節に従ってください。brew が見つからなければ Homebrew を PATH に追加し、Homebrew で node@24（~/.zshrc で PATH に追加）、Google Chrome、ffmpeg-full を入れてください。Xcode のコマンドラインツールがなければ xcode-select --install を実行してください（開いたウィンドウの操作が終わるまで待ってください）。
-   リポジトリはユーザーフォルダの中の Tellcut フォルダにダウンロードし、npm run setup を実行して、最後に npm run doctor ですべての項目にチェックが付くことを確認してください。
+   リポジトリをユーザーフォルダ内の Tellcut フォルダにダウンロードし、npm run setup を実行して、最後に npm run doctor で環境を確認してください。利用可能なチャットエンジンは 1 つあれば十分です。
    何か失敗したら直して続けてください。すべて終わったら、これから Tellcut をどうやって開けばいいか教えてください。
    ```
 
-   Claude Code は何かするたびに先に確認してきます。内容を見てから許可してください。全体で 15〜30 分ほどかかり、ほとんどはダウンロードの時間です。
+   アシスタントが提案したコマンドを確認してから許可してください。インストール時間の大半はダウンロードにかかります。
 6. **Tellcut を開く**：これからは使うたびに、ターミナル（PowerShell、Mac ではターミナル）でこれを実行します：
 
    ```
@@ -258,11 +250,9 @@ Claude Code はターミナルで動く Claude です。あなたのパソコン
 
    それからブラウザで <http://127.0.0.1:5174/editor/> を開きます。作業中はターミナルのウィンドウを開いたままにしてください。閉じると Tellcut も止まります。
 
-**Codex などほかの AI コーディングアシスタントでもインストールできます**：手順 5 の文章を渡してください。ただし Tellcut の中のエージェントは常に Claude Code なので、手順 2〜3 は必要です。
-
 ### 方法 2：自分でインストールする
 
-1. [Node.js](https://nodejs.org/) 24 以降（LTS）、[Google Chrome](https://www.google.com/chrome/)、[Claude Code](https://code.claude.com/docs/en/setup) をインストールし、ターミナルで一度 `claude` を実行してサインインします。Mac では [INSTALL.md › On a Mac](INSTALL.md#on-a-mac) のとおり、Homebrew の `node@24` と `ffmpeg-full`、Xcode のコマンドラインツールを入れてください。
+1. [Node.js](https://nodejs.org/) 24 以降、[Google Chrome](https://www.google.com/chrome/)、以下のチャットエンジンのいずれかをインストールします。Mac の場合は、[INSTALL.md の On a Mac](INSTALL.md#on-a-mac) もご覧ください。
 2. Tellcut を入手します。Git があれば（[Windows 版](https://git-scm.com/downloads/win)。Mac は Xcode のコマンドラインツールに含まれます）`git clone https://github.com/samuel325365/Tellcut.git` を実行します。なければ GitHub の緑の **Code** ボタン → **Download ZIP** でダウンロードして展開します。あとで更新するときは git のほうが楽です。
 3. Tellcut フォルダでターミナルを開きます（Windows ではフォルダの何もないところを右クリック → **ターミナルで開く**、Mac ではターミナルで `cd` してフォルダへ）。最初に一度だけこれを実行します。Tellcut に必要なツールとモデルをダウンロードします（10〜20 分）：
 
@@ -276,13 +266,16 @@ Claude Code はターミナルで動く Claude です。あなたのパソコン
    npm run server
    ```
 
-トラブルシューティングを含む詳しい手順は **[INSTALL.md](INSTALL.md)**（英語）にあります。うまく動かないときは `npm run doctor` で足りないものと直し方がわかります。Claude Code に「Tellcut が開かないので見てもらえますか」と頼むだけでもかまいません。
+詳しい手順とトラブルシューティングは [INSTALL.md](INSTALL.md)（英語）にあります。`npm run doctor` で、モデルのトークンを消費せずにインストールとサインインの状態を確認できます。
 
 **更新するには**：git を使った場合は Tellcut フォルダで `git pull` を実行し、もう一度 `npm run setup` を実行します。
 
 ### モデルについて
 
-Tellcut のエージェントは Claude Code の**デフォルトのモデル**を使います。Pro、Max、Team、Enterprise、Claude API のアカウントでは現在 **Opus 5.5** で、これがおすすめのモデルなので、設定は何も要りません。ページのチャットはあなた個人の Claude Code の設定を読まないので、ターミナルで `/model` を切り替えても Tellcut が使うモデルは変わりません。
+ホームまたはプロジェクトのチャットで、メッセージを送る前にエンジンを選べます。使用する CLI をインストールしてサインインしてください。
+
+- 標準は **GPT-6.3 Astra** です。`npm install -g @openai/codex` で Codex CLI をインストールし、`codex login` でサインインします。Tellcut は `codex exec --json` の[非対話モード](https://developers.openai.com/codex/noninteractive/)で `gpt-6.3-astra` を実行します。サインイン状態は `codex login status` で確認できます。利用可能なモデルはアカウントによって異なります。
+- **Claude Code** は `claude -p` で既定のモデルを使います。[公式ガイド](https://code.claude.com/docs/en/setup)に従ってインストールし、`claude` でサインインしてから Tellcut で Claude Code を選択します。
 
 ### 最初の 1 本
 
@@ -290,7 +283,7 @@ Tellcut のエージェントは Claude Code の**デフォルトのモデル**�
 
 画面は English、中文、日本語に対応しています。ホーム画面の右上の **中 / EN / 日** で切り替えます。編集画面のボタン名は常に英語で、ツールチップとヘルプは選んだ言語で表示されます。
 
-> 素材と完成した動画はあなたのパソコンから出ません。エージェントとチャットするときは、あなたのメッセージと、エージェントが見る必要のあるフレームが Anthropic に送られます。
+> プロジェクトファイルはパソコンに保存されます。チャットでは、メッセージ、確認に必要なフレーム、関連するプロジェクト情報が、選択したエンジンの提供元である OpenAI または Anthropic に送られることがあります。
 
 ---
 
@@ -310,7 +303,7 @@ npm run examples -- meet-tellcut
 
 自分の素材のほかに、エージェントはオンラインのライブラリやデータベースから写真、動画、効果音、音楽、地図を探せます。ほとんどは登録なしで使えます。いくつかは自分で取得する無料のキーが必要で、キーがなければそのソースが使えないだけで、ほかはすべて今までどおり動きます。
 
-> これらのキーは Claude とは関係ありません。エージェントは Claude Code でサインインしたアカウントで動くので、別途 Claude API キーを用意する必要はありません。ナレーション（Microsoft Edge のオンライン音声）、文字起こし（あなたのパソコンで動く Whisper）、音楽（動画の長さに合わせて作曲）も組み込みで、キーは要りません。ナレーションに ElevenLabs の声を使いたい場合は、下の [ElevenLabs のナレーション](#elevenlabs-のナレーション)を見てください（こちらは別にキーが必要です）。
+> 外部素材用のキーはチャットエンジンのサインインとは別に管理されます。ナレーション（Microsoft Edge のオンライン音声）、文字起こし（あなたのパソコンで動く Whisper）、音楽（動画の長さに合わせて作曲）も組み込みで、キーは要りません。ナレーションに ElevenLabs の声を使いたい場合は、下の [ElevenLabs のナレーション](#elevenlabs-のナレーション)を見てください（こちらは別にキーが必要です）。
 
 Tellcut はダウンロードしたファイルごとに出典とライセンスをプロジェクトに記録し、`npm run tellcut -- assets credits <project>` でプロジェクトフォルダの `media/CREDITS.md` にまとめます。**公開や商用利用の前に、ライセンスの列を確認してください**。ポケモン、アニメ、ゲーム、ハリー・ポッターの画像は、それぞれの権利者のものです。
 
@@ -402,16 +395,9 @@ Tellcut はダウンロードしたファイルごとに出典とライセンス
 
 ## 使用量と料金
 
-Tellcut は無料です。エージェントはあなた自身の Claude のログインで動くので、使用量の扱いはサインインの方法によって変わります：
+Tellcut は返信ごとのトークン使用量と会話全体の合計を表示します。GPT-6.3 Astra の金額は [OpenAI API の料金](https://developers.openai.com/api/docs/pricing/)に基づく米ドル換算の見積もりです。Claude Code は費用の情報がある場合にその報告額を表示します。契約プランの利用枠と実際の請求額は、各社のアカウントでご確認ください。
 
-- **サブスクリプション（Pro / Max）**：追加料金はかからず、プランの利用上限にカウントされます。
-- **API キー**：Claude API の価格でトークンごとに課金されます。
-
-返信ごとに使ったトークン数が表示され、会話の合計には Claude API の価格に換算したおおよその金額も表示されます。
-
-| 例（ページのチャットで作成） | トークン | Claude API の価格で |
-|---|---|---|
-| 1 分の旅行ショート | 約 250〜550 万 | 約 US$2〜3 |
+個別のプロジェクトは `npm run tokens -- <プロジェクト>`、保存済みチャット全体は `npm run tokens -- --all` で集計できます。使用量が記録されていない返信があると、合計が不完全になる場合があります。
 
 ## 制限事項
 
@@ -436,7 +422,7 @@ tellcut/
 ├── apps/
 │   ├── player/        唯一の描画部分：編集画面のプレビュー、書き出し、チェック、ゴールデン画像はすべてこれを使う
 │   ├── editor/        ブラウザで動くタイムライン編集画面
-│   └── server/        ローカルサーバーとページのチャット（メッセージごとに headless の Claude Code を 1 つ起動）
+│   └── server/        ローカルサーバーとチャット（Codex または Claude Code）
 ├── packages/
 │   ├── engine/        project.json のスキーマ、合成、編集コマンド、ミックスの計画
 │   ├── plugin-common/ 共有ブロック（字幕、タイトル、エフェクト、3D…）とそのゴールデン画像

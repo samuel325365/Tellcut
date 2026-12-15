@@ -80,7 +80,8 @@ export const chromeSpec = (l: LookupEnv = live()): ExeSpec => ({
     : programFiles(l).map((d) => join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')),
   install: '安裝 Google Chrome（https://www.google.com/chrome/）。匯出與檢查要用正式版 Chrome：Playwright 下載的 Chromium 不能播 H.264',
 });
-export const CLAUDE: ExeSpec = { name: 'Claude Code（claude）', env: 'TELLCUT_CLAUDE', path: 'claude', install: '安裝 Claude Code 並登入（https://claude.com/claude-code），頁面聊天要用' };
+export const CODEX: ExeSpec = { name: 'Codex CLI（codex）', env: 'TELLCUT_CODEX', path: 'codex', install: '安裝 Codex CLI（npm install -g @openai/codex），再執行 codex login 登入' };
+export const CLAUDE: ExeSpec = { name: 'Claude Code（claude）', env: 'TELLCUT_CLAUDE', path: 'claude', install: '使用 Claude 引擎時，請安裝 Claude Code 並登入（https://claude.com/claude-code）' };
 
 /**
  * What every uv / Python child runs with: the environment (tellcut/.venv), Python itself (tellcut/vendor/python, never a system
@@ -110,7 +111,9 @@ export const ffmpegPath = () => once('ffmpeg', () => need(FFMPEG));
 export const ffprobePath = () => once('ffprobe', () => need(FFPROBE));
 export const uvPath = () => once('uv', () => need(UV));
 export const chromePath = () => once('chrome', () => need(chromeSpec()));
-/** the chat's command line program: TELLCUT_CLAUDE may be a whole command (tests use `node fake.mjs`), so it is not looked up */
+/** Executable name or path for the default, non-interactive chat engine. */
+export const codexCmd = () => process.env.TELLCUT_CODEX ?? 'codex';
+/** TELLCUT_CLAUDE may be a whole command (tests use `node fake.mjs`), so it is not looked up */
 export const claudeCmd = () => process.env.TELLCUT_CLAUDE ?? 'claude';
 
 /**

@@ -24,7 +24,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Windows%20%C2%B7%20macOS-161412?style=for-the-badge" alt="Windows · macOS">
   <img src="https://img.shields.io/badge/Node.js-24-339933?style=for-the-badge&logo=nodedotjs&logoColor=white" alt="Node.js 24">
-  <img src="https://img.shields.io/badge/Agent-Claude%20Code-d97757?style=for-the-badge&logo=claude&logoColor=white" alt="Claude Code">
+  <img src="https://img.shields.io/badge/Agent-Codex%20%C2%B7%20Claude%20Code-176357?style=for-the-badge" alt="Codex · Claude Code">
   <img src="https://img.shields.io/badge/UI-EN%20%C2%B7%20%E4%B8%AD%E6%96%87%20%C2%B7%20%E6%97%A5%E6%9C%AC%E8%AA%9E-d8b88a?style=for-the-badge" alt="English · 中文 · 日本語">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161412?style=for-the-badge" alt="MIT licence"></a>
 </p>
@@ -205,14 +205,14 @@ Each animation below is a sample film made with that preset; click one to see wh
 **You need**
 
 - **Windows 10 or 11** (64-bit), or **macOS 14 or later** (Apple silicon; tested on macOS 26)
-- **A Claude account**: a Pro, Max, Team or Enterprise plan, or a Claude API account. The editing agent is Claude Code, running on your own account (see [Usage and cost](#usage-and-cost))
+- **One signed-in chat engine**, either [Codex CLI](https://developers.openai.com/codex/cli/) with access to GPT-6.3 Astra (default) or [Claude Code](https://code.claude.com/docs/en/setup). See [Usage and cost](#usage-and-cost).
 - About **4 GB** of disk space and an internet connection (the first install downloads about 2 GB)
 
 Node.js, Google Chrome, Python, ffmpeg and the rest are taken care of by either way of installing below.
 
-### Option 1: let Claude Code install it (recommended)
+### Option 1. Ask a coding assistant to install Tellcut
 
-Claude Code is Claude in your terminal: it can download, install and run commands on your computer, and fixes errors as it goes. Claude on the web (claude.ai) can't reach your computer, so it can only tell you the steps, not do them.
+Already signed in to Codex or Claude Code? Open that assistant and go straight to step 5.
 
 1. **Open a terminal**:
    - **Windows**: open PowerShell: press the Start key, type `PowerShell` and press Enter. You don't need to run it as administrator.
@@ -221,34 +221,26 @@ Claude Code is Claude in your terminal: it can download, install and run command
      ```bash
      /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
      ```
-2. **Install Claude Code**: paste this line and press Enter.
+2. Install [Node.js](https://nodejs.org/) 24 or later for the npm commands.
+3. Install Codex CLI and sign in with ChatGPT.
 
-   On Windows:
-
-   ```powershell
-   irm https://claude.ai/install.ps1 | iex
+   ```sh
+   npm install -g @openai/codex
+   codex login
    ```
 
-   On a Mac:
-
-   ```bash
-   curl -fsSL https://claude.ai/install.sh | bash
-   ```
-
-   Then type `claude --version`: a version number means it's installed. If `claude` isn't found, close the window and open a new one. On Windows you can also use `winget install Anthropic.ClaudeCode` ([official setup guide](https://code.claude.com/docs/en/setup)).
-3. **Sign in**: type `claude`, press Enter and sign in to your Claude account in the browser window it opens.
-4. **Pick Opus 5.5**: in Claude Code, type `/model opus` and press Enter. We recommend Opus 5.5: Tellcut's install and its editing are tested with it. Opus 5.5 needs Claude Code 2.1.280 or later; if yours is older, run `claude update` in the terminal first.
+4. Run `codex` to start the installation conversation. If you prefer Claude Code, follow its [setup guide](https://code.claude.com/docs/en/setup) and run `claude` instead.
 5. **Paste this to it** (the same text on Windows and on a Mac):
 
    ```text
    Please install Tellcut for me: https://github.com/samuel325365/Tellcut
    Follow INSTALL.md in the repo. If Node.js 24 or later or Google Chrome is missing, install it with winget first.
    On a Mac, follow its "On a Mac" section instead: put Homebrew on my PATH if brew isn't found, then Homebrew for node@24 (added to my PATH in ~/.zshrc), Google Chrome and ffmpeg-full, and xcode-select --install if Xcode's command line tools are missing (wait while I finish the window it opens).
-   Download the repo into a Tellcut folder in my user folder, run npm run setup, then npm run doctor to confirm every item is ticked.
+   Download the repo into a Tellcut folder in my user folder. Run npm run setup and npm run doctor. Only one chat engine is needed.
    If anything fails, fix it and carry on. When everything is ready, tell me how to open Tellcut from now on.
    ```
 
-   Claude Code asks before each thing it does: have a look, then allow it. The whole install takes about 15–30 minutes, mostly downloading.
+   Review the commands your assistant proposes. Most of the installation time goes to downloads.
 6. **Open Tellcut**: from then on, whenever you want to use it, run this in the terminal (PowerShell, or Terminal on a Mac):
 
    ```
@@ -258,11 +250,9 @@ Claude Code is Claude in your terminal: it can download, install and run command
 
    Then open <http://127.0.0.1:5174/editor/> in your browser. Keep the terminal window open while you work; closing it stops Tellcut.
 
-**Codex or another AI coding assistant can install it too**: give it the text from step 5. The agent inside Tellcut is always Claude Code, though, so you still need steps 2–3.
-
 ### Option 2: install it yourself
 
-1. Install [Node.js](https://nodejs.org/) 24 or later (the LTS), [Google Chrome](https://www.google.com/chrome/) and [Claude Code](https://code.claude.com/docs/en/setup), and run `claude` once in a terminal to sign in. On a Mac, install them as [INSTALL.md › On a Mac](INSTALL.md#on-a-mac) lists, with Homebrew's `node@24` and `ffmpeg-full` and Xcode's command line tools.
+1. Install [Node.js](https://nodejs.org/) 24 or later, [Google Chrome](https://www.google.com/chrome/) and one of the [chat engines](#which-model). For macOS, also follow [INSTALL.md › On a Mac](INSTALL.md#on-a-mac).
 2. Get Tellcut: with Git ([for Windows](https://git-scm.com/downloads/win); a Mac has it with Xcode's command line tools), run `git clone https://github.com/samuel325365/Tellcut.git`; without it, click the green **Code** button on GitHub → **Download ZIP** and unzip it. With git, updating later is easier.
 3. Open a terminal in the Tellcut folder (on Windows, right-click an empty spot in the folder → **Open in Terminal**; on a Mac, `cd` to the folder in Terminal). First run this once; it downloads the tools and models Tellcut needs (10–20 minutes):
 
@@ -276,13 +266,16 @@ Claude Code is Claude in your terminal: it can download, install and run command
    npm run server
    ```
 
-The full walkthrough, with troubleshooting, is in **[INSTALL.md](INSTALL.md)**. If something isn't working, `npm run doctor` lists what's missing and how to fix it; or just tell Claude Code "Tellcut won't open, can you take a look?".
+See [INSTALL.md](INSTALL.md) for the complete walkthrough. Run `npm run doctor` to check your installation and CLI sign-in without spending model tokens.
 
 **Updating**: if you used git, run `git pull` in the Tellcut folder, then `npm run setup` again.
 
 ### Which model
 
-Tellcut's agent uses Claude Code's **default model**. For Pro, Max, Team, Enterprise and Claude API accounts that is currently **Opus 5.5**, the model we recommend, so there's nothing to set. The chat in the page doesn't read your personal Claude Code settings, so switching models with `/model` in the terminal doesn't change what Tellcut uses.
+Choose an engine in the home or project chat before sending a message. Install and sign in to whichever CLI you want to use.
+
+- **GPT-6.3 Astra** is the default. Install Codex with `npm install -g @openai/codex` and run `codex login`. Tellcut uses [non-interactive Codex](https://developers.openai.com/codex/noninteractive/) with `codex exec --json` and the model `gpt-6.3-astra`. Run `codex login status` to check the login. Model access depends on the account.
+- **Claude Code** uses `claude -p` with its default model. Follow the [installation guide](https://code.claude.com/docs/en/setup), run `claude` to sign in, then select Claude Code in Tellcut.
 
 ### Your first film
 
@@ -290,7 +283,7 @@ In the chat on the right of the home page, click **＋** to import footage and t
 
 The interface comes in English, 中文 and 日本語; switch with **中 / EN / 日** at the top right of the home page. Button labels in the editor are always English; tooltips and help follow your language.
 
-> Your footage and your films stay on your computer. When you chat with the agent, your messages and the frames it needs to look at are sent to Anthropic.
+> Tellcut keeps project files on your computer. Your messages, the frames the assistant inspects and relevant project context can reach the selected engine's provider, OpenAI or Anthropic.
 
 ---
 
@@ -310,7 +303,7 @@ Its `CREDITS.md` names the footage; it is all Creative Commons (CC BY 3.0).
 
 Besides your own footage, the agent can find pictures, video, sound effects, music and maps in online libraries and databases. Most work with nothing to sign up for; a few need a free key of your own, and without it that source just isn't available while everything else works as before.
 
-> These keys have nothing to do with Claude. The agent runs on the account you signed in to Claude Code with; you don't need a separate Claude API key. Voice-over (Microsoft Edge's online voices), speech-to-text (Whisper, running on your computer) and music (composed to the film's length) are built in and need no key either. If you prefer ElevenLabs voices for the voice-over, see [ElevenLabs voice-over](#elevenlabs-voice-over) below (that one needs its own key).
+> The source keys are separate from your chat engine's login. Voice-over (Microsoft Edge's online voices), speech-to-text (Whisper, running on your computer) and music (composed to the film's length) are built in and need no key either. If you prefer ElevenLabs voices for the voice-over, see [ElevenLabs voice-over](#elevenlabs-voice-over) below (that one needs its own key).
 
 Tellcut records where every downloaded file came from and its licence in the project; `npm run tellcut -- assets credits <project>` collects them into `media/CREDITS.md` in the project folder. **Check the licence column before you publish or use a film commercially**: pictures of Pokémon, anime, games and Harry Potter belong to the companies that own them.
 
@@ -402,16 +395,9 @@ The voice-over uses Microsoft Edge's free online voices by default. To use [Elev
 
 ## Usage and cost
 
-Tellcut is free. The agent runs on your own Claude login, so what it uses depends on how you sign in:
+Tellcut displays token counts for each measured reply and totals for the conversation. GPT-6.3 Astra dollar amounts estimate the equivalent cost at [OpenAI API rates](https://developers.openai.com/api/docs/pricing/). Claude Code supplies its own cost when available. Subscription allowances and actual charges depend on your account. Check your provider’s billing page for the amount due.
 
-- **A subscription (Pro / Max):** nothing extra is charged; the work counts toward your plan's usage limits.
-- **An API key:** you pay per token at Claude API prices.
-
-Under every reply you'll see how many tokens it used; the conversation total also shows roughly what that would cost at Claude API prices.
-
-| For example (made in the page chat) | Tokens | At Claude API prices |
-|---|---|---|
-| A 1-minute travel short | about 2.5–5.5 million | about US$2–3 |
+Use `npm run tokens -- <project>` to review a project, or `npm run tokens -- --all` for statistics across saved chats. Missing usage data can leave a total incomplete.
 
 ## Limitations
 
@@ -434,7 +420,7 @@ tellcut/
 ├── apps/
 │   ├── player/        the one renderer: editor preview, export, checks and golden images all run it
 │   ├── editor/        the timeline editor in the browser
-│   └── server/        the local server and the page chat (one headless Claude Code per message)
+│   └── server/        the local server and chat, with Codex and Claude Code engines
 ├── packages/
 │   ├── engine/        the project.json schema, compositor, edit commands and mix plan
 │   ├── plugin-common/ shared blocks (captions, titles, effects, 3D…) and their golden images

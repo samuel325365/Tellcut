@@ -29,6 +29,7 @@ export function readThread(file: string): ChatThread {
   try { t = JSON.parse(readFileSync(file, 'utf8')); } catch { return freshThread(); }
   // a file that parses but is not a thread (hand-edited, cut short) would break every chat route of the project
   if (!t || typeof t !== 'object' || !Array.isArray(t.messages)) return freshThread();
+  if (t.engine !== 'codex' && t.engine !== 'claude') delete t.engine;
   // a reply the server never finished (it was restarted) reads as interrupted
   const last = t.messages.at(-1);
   if (last?.role === 'assistant' && !last.status) last.status = 'interrupted';

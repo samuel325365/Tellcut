@@ -2,7 +2,7 @@
 
 Tellcut is a video editor you use in your browser, with an agent beside it that can do the editing for you. Everything lives in one `tellcut` folder. Do the steps below once and it's ready.
 
-> **The easy way**: let Claude Code do these steps for you. Install it, sign in, and paste it the request in [README › Option 1](README.md#option-1-let-claude-code-install-it-recommended). The rest of this page is for doing it yourself, and for when something goes wrong.
+> If you already use Codex or Claude Code, you can ask it to install Tellcut. See [README › Option 1](README.md#option-1-ask-a-coding-assistant-to-install-tellcut).
 
 ## 1. Install these first
 
@@ -11,10 +11,22 @@ Tellcut is a video editor you use in your browser, with an agent beside it that 
 | Windows 10 or 11 (64-bit), or macOS 14 or later (Apple silicon) | Tested on macOS 26. On macOS 14 and 15 Homebrew has no ready-made ffmpeg-full, so it compiles it from source, which takes long; Intel Macs are untested. On a Mac, see [On a Mac](#on-a-mac) for the two extra things to install |
 | [Node.js](https://nodejs.org/) 24 or later | The LTS version is fine. Check it with `node -v` in a terminal |
 | [Google Chrome](https://www.google.com/chrome/) | Exporting video needs the regular Chrome (Chromium won't do) |
-| [Claude Code](https://code.claude.com/docs/en/setup) 2.1.242 or later, **signed in** | The chat in the editor runs on it. Install it in PowerShell with `irm https://claude.ai/install.ps1 \| iex` (or `winget install Anthropic.ClaudeCode`; on a Mac, in Terminal: `curl -fsSL https://claude.ai/install.sh \| bash`), then run `claude` once and sign in. Opus 5.5, the model we recommend and Claude Code's default, needs 2.1.280 or later: `claude update` gets you there |
+| **One signed-in chat engine** | The default is [Codex CLI](https://developers.openai.com/codex/cli/) with access to GPT-6.3 Astra. [Claude Code](https://code.claude.com/docs/en/setup) 2.1.242 or later is also supported. |
 | About 4 GB of disk space and an internet connection | The first install downloads about 2 GB |
 
 You don't need to install Python, ffmpeg or uv yourself: step 3 downloads them into the `tellcut` folder (on a Mac, all but ffmpeg).
+
+### Choose a chat engine
+
+For **GPT-6.3 Astra**, install Codex CLI after Node.js. Sign in with ChatGPT or use your existing Codex login.
+
+```sh
+npm install -g @openai/codex
+codex login
+codex login status
+```
+
+For **Claude Code**, install it using the [Claude Code setup guide](https://code.claude.com/docs/en/setup), run `claude` and sign in. Select Claude Code in Tellcut’s chat before sending a message. You can install both engines and switch in the same menu.
 
 ### On a Mac
 
@@ -59,7 +71,7 @@ It will:
 
 It takes about 10–20 minutes, mostly downloading. If it gets interrupted, just run `npm run setup` again: whatever is already installed is skipped.
 
-The last step sends Claude one tiny request to confirm you're signed in (it costs a handful of tokens). To skip it, run `npm run setup -- --no-login` instead.
+The final checks use `codex login status` and `claude auth status --json` for installed engines. The checks send no model requests. Run `npm run setup -- --no-login` to check CLI versions without checking sign-in.
 
 ## 4. Start
 
@@ -74,7 +86,7 @@ Then open <http://127.0.0.1:5174/editor/> in your browser.
   - In the chat on the right, **＋** picks footage from your computer (videos, photos, music, from any folder). Then tell the agent what you'd like to make.
   - The menu above the chat switches between **Home** and a project's conversation (the same thread as in that project's editor), so you can carry on from the home page.
   - **Block gallery** lets you see, hear and try every effect, sound and music style.
-- **Chat**: the agent analyses your footage, writes a storyboard and goes straight on to a first cut (change direction whenever you like). When it's done, click the project on the left to open it in the editor, adjust it and export. The first analysis of a long video (making the transcript) can take from a few minutes to a quarter of an hour; the agent carries on by itself when it's ready, so you don't need to watch. Under every reply you'll see how many tokens it used; the conversation total also shows roughly what that would cost at Claude API prices.
+- **Choose an engine** in the home or editor chat and describe your film. Tellcut runs GPT-6.3 Astra through `codex exec --json` by default. Choosing Claude Code uses `claude -p`. After footage analysis, the assistant prepares a storyboard and a first cut. Open the project to review, adjust and export it. See [Usage and cost](README.md#usage-and-cost) for token counts and cost estimates.
 - The server only accepts connections from this computer. To stop it, press Ctrl+C in the terminal (on a Mac too: Control+C).
 - To use another port: `npm run server -- --port 5200`.
 
@@ -104,6 +116,7 @@ It only checks; it doesn't install anything. It lists what's wrong and how to fi
 |---|---|
 | Google Chrome not found | Install Chrome. If it's installed somewhere unusual, set the environment variable `TELLCUT_CHROME` to the path of `chrome.exe` (on a Mac, `…/Google Chrome.app/Contents/MacOS/Google Chrome`) |
 | ffmpeg is crossed with "no stabilisation (vid.stab)" (Mac) | The plain Homebrew ffmpeg is being used: `brew install ffmpeg-full` |
+| Codex unavailable | Run `codex --version` and `codex login status`. Run `codex login` if needed. A successful login does not guarantee model access. If the account lacks GPT-6.3 Astra access, choose another signed-in engine in chat. |
 | Claude Code not found, too old, or not signed in | Install Claude Code (if it's too old, run `claude update`), then run `claude` in a terminal and sign in |
 | Downloads fail (a company network blocks them) | Run `npm run setup` again. If your network goes through a proxy, set `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1` first. If it still fails, install ffmpeg 8 and uv yourself and point `TELLCUT_FFMPEG`, `TELLCUT_FFPROBE` and `TELLCUT_UV` at them; setup won't download them again |
 | The picture doesn't match the code, or an export uses an old effect | `npm run build:player`, then `npm run build:editor` |
@@ -119,6 +132,7 @@ Environment variables you can set:
 | `TELLCUT_FFMPEG`, `TELLCUT_FFPROBE` | Use your own ffmpeg / ffprobe |
 | `TELLCUT_UV` | Use your own uv |
 | `TELLCUT_CHROME` | Where Chrome is |
+| `TELLCUT_CODEX` | Path to the Codex executable. Specify just the executable, without arguments. |
 | `TELLCUT_CLAUDE` | The command that starts Claude Code |
 | `TELLCUT_WHISPER_MODEL` | Use another speech recognition model, such as `small`. It's downloaded into `models/whisper/` the first time it's used |
 | `TELLCUT_MODELS_DIR` | Where the models live (default `tellcut/models`); setup, doctor, speech recognition and face detection all look here |

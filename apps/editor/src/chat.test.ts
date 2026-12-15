@@ -29,6 +29,20 @@ function fakeApi(o: { events?: any[]; running?: boolean } = {}) {
   };
 }
 
+test('the default and the next choice are sent on each request, even without browser storage', async () => {
+  const received: string[] = [];
+  const api: any = { ...fakeApi(), chatSend: async (...args: any[]) => {
+    received.push(args[8]);
+    args[2]({ type: 'done', status: 'done', text: 'ok', engine: args[8] });
+  } };
+  const s = new ChatSession('demo', api);
+  await s.load();
+  await s.send('first');
+  s.setEngine('claude');
+  await s.send('second');
+  expect(received).toEqual(['codex', 'claude']);
+});
+
 test('sending shows the message at once, streams the reply, and keeps it when the turn ends', async () => {
   const api = fakeApi({ events: [{ type: 'text', delta: '好' }, { type: 'tool', tool: { kind: 'run', label: '執行：x', detail: 'x' } }, { type: 'text', delta: '的' }, { type: 'done', status: 'done', text: '好的', usage: { input: 1, cacheWrite: 2, cacheRead: 3, output: 4 } }] });
   const s = new ChatSession('demo', api as any), seen: any[] = [];

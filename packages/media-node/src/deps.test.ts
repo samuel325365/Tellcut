@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { chromeSpec, claudeEnv, DepError, FFMPEG, locate, need, onPathDirs, pythonEnv, UV, type LookupEnv } from './deps.ts';
+import { chromeSpec, claudeEnv, CODEX, DepError, FFMPEG, locate, need, onPathDirs, pythonEnv, UV, type LookupEnv } from './deps.ts';
 
 const fake = (files: string[], env: NodeJS.ProcessEnv = {}): LookupEnv =>
   ({ env: { PATHEXT: '.EXE;.CMD', ...env }, exists: (p) => files.includes(p), vendorDir: 'V:\\tellcut\\vendor', platform: 'win32' });
@@ -17,6 +17,13 @@ test('PATH is searched with the Windows extensions', () => {
   expect(onPathDirs('uv', fake([join('C:\\bin', 'uv.exe')], { PATH: 'C:\\bin' }))).toBe(join('C:\\bin', 'uv.exe'));
   expect(onPathDirs('claude', fake([join('C:\\npm', 'claude.cmd')], { PATH: 'C:\\npm' }))).toBe(join('C:\\npm', 'claude.cmd'));
   expect(onPathDirs('uv', fake([], { PATH: 'C:\\bin' }))).toBeNull();
+});
+
+test('Codex accepts a custom executable path or the platform CLI on PATH', () => {
+  const cmd = join('C:\\npm', 'codex.cmd');
+  expect(locate(CODEX, fake([cmd], { PATH: 'C:\\npm' }))).toEqual({ path: cmd, from: 'path' });
+  expect(locate(CODEX, mac(['/bin/codex'], { PATH: '/bin' }))).toEqual({ path: '/bin/codex', from: 'path' });
+  expect(locate(CODEX, mac([], { TELLCUT_CODEX: '/my tools/codex' }))).toEqual({ path: '/my tools/codex', from: 'env' });
 });
 
 test('Chrome is found in Program Files, Program Files (x86) or the user\'s own install, never from PATH', () => {

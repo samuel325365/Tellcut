@@ -5,6 +5,18 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body });
 
+test('chatSend passes a selected engine alongside source and language choices', async () => {
+  const requests: any[] = [];
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return new Response('{"type":"done","engine":"codex","text":"done","status":"done"}\n');
+  });
+  for (const engine of ['codex', 'claude'] as const) {
+    await api.chatSend('project', 'Edit', () => {}, 'editor', undefined, 'zh', ['maps'], undefined, engine);
+    expect(requests.at(-1)).toEqual({ text: 'Edit', from: 'editor', lang: 'zh', sources: ['maps'], engine });
+  }
+});
+
 test('waitJob: every waiting job is answered by one shared list request a second, through transient errors', async () => {
   const replies: unknown[] = [new Error('network down'),
     json(200, [{ id: 'j1', status: 'running' }, { id: 'j2', status: 'done' }]),

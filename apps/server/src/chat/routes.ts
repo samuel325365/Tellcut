@@ -78,6 +78,8 @@ export function chatRoutes(r: Router, store: ProjectStore, runner: ChatRunner, q
 
   r.post('/api/chat/:thread/messages', async (req, res, { thread }) => {
     const b: any = await readJson(req), { context } = threadOf(thread, b?.from);
+    const engine = b?.engine;
+    if (engine !== undefined && engine !== 'codex' && engine !== 'claude') throw new HttpError(400, '不支援這個 AI 引擎');
     const text = typeof b?.text === 'string' ? b.text.trim() : '';
     // a preset picked on the home page: its prompt goes to Claude with the message; the thread keeps only which one it was
     const asked = typeof b?.preset === 'string' && b.preset ? b.preset : null;
@@ -95,7 +97,7 @@ export function chatRoutes(r: Router, store: ProjectStore, runner: ChatRunner, q
     // its analysis use them; ids Tellcut has no adapter for are dropped. A client that sends none (a script) keeps the last ones.
     const sources = Array.isArray(b?.sources) ? [...new Set<string>(b.sources.filter((x: unknown): x is string => typeof x === 'string' && Object.hasOwn(ADAPTERS, x)))] : undefined;
     const send = ndjson(res);
-    if (!runner.send(thread, text, [langLine(b?.lang), context, block, task].filter(Boolean).join('\n\n') || null, send, { preset, lang: isLang(b?.lang) ? b.lang : undefined, sources })) { send({ type: 'done', status: 'error', text: '', error: '還在回覆中', code: 'chat.busy' }); return; }
+    if (!runner.send(thread, text, [langLine(b?.lang), context, block, task].filter(Boolean).join('\n\n') || null, send, { engine, preset, lang: isLang(b?.lang) ? b.lang : undefined, sources })) { send({ type: 'done', status: 'error', text: '', error: '還在回覆中', code: 'chat.busy' }); return; }
     // the page may leave: the turn goes on and is saved; it can attach again
     res.on('close', () => {});
   });

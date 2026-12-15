@@ -100,7 +100,8 @@ describe('i18n robustness', () => {
     expect(tn('chat.steps', 1, {}, 'en')).toBe('Ran 1 step');
     expect(tn('chat.steps', 3, {}, 'en')).toBe('Ran 3 steps');
     expect(tn('chat.styleCount', 1, {}, 'en')).toBe('1 style');
-    expect(tn('chat.noPrice', 1, {}, 'en')).toContain('1 earlier reply has');
+    expect(tn('chat.noPrice', 1, {}, 'en')).toContain('1 reply without price data');
+    expect(tn('chat.noUsage', 1, {}, 'en')).toContain('1 more reply without usage data');
   });
 });
 

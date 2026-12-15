@@ -1,8 +1,36 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FFMPEG, UV } from '@tellcut/media-node';
-import { checkFonts, checkNode, checkPlatform, editorBuildCheck, ffmpegMajor, hasCjk, hasVidstab, hfCachedWhisper, installHint, MODEL_COMPLETE, nodeFailFastFix, nodeMajor, playerBuildCheck, providerLabel, providerStatus, table, versionAtLeast, whisperModelDir } from './checks.ts';
+import { CODEX, FFMPEG, UV } from '@tellcut/media-node';
+import { chatChecks, checkChatCli, checkFonts, checkNode, checkPlatform, editorBuildCheck, ffmpegMajor, hasCjk, hasVidstab, hfCachedWhisper, installHint, MODEL_COMPLETE, nodeFailFastFix, nodeMajor, playerBuildCheck, providerLabel, providerStatus, table, versionAtLeast, whisperModelDir } from './checks.ts';
+
+test('one usable CLI is enough, and a missing default points to the engine selector', () => {
+  const codex = { name: 'Codex', ok: true, detail: 'codex-cli' };
+  const claude = { name: 'Claude', ok: true, detail: 'Claude Code' };
+  const noCodex = { ...codex, ok: false, detail: 'not found', fix: installHint(CODEX) };
+  const noClaude = { ...claude, ok: false, detail: 'not found', fix: 'install Claude Code' };
+  expect(chatChecks(codex, claude)).toEqual([codex, claude]);
+  expect(chatChecks(codex, noClaude)).toEqual([codex]);
+  expect(table(chatChecks(noCodex, claude))).toMatch(/Select Claude Code in chat[\s\S]+All set/);
+  expect(table(chatChecks(codex, { ...noClaude, detail: 'signed out' }))).toContain('All set');
+  expect(table(chatChecks(noCodex, noClaude))).toMatch(/codex login or install Claude Code[\s\S]+1 item needs fixing/);
+});
+
+test('Codex uses the executable override with spaces and a status check without a model call', async () => {
+  const win = process.platform === 'win32';
+  const cmd = join(mkdtempSync(join(tmpdir(), 'codex test-')), win ? 'codex.cmd' : 'codex');
+  const fake = (status: number) => writeFileSync(cmd, win
+    ? `@echo off\r\nif "%*"=="--version" (echo codex-cli 1.0.0 & exit /b 0)\r\nif "%*"=="login status" exit /b ${status}\r\nexit /b 2\r\n`
+    : `#!/bin/sh\ncase "$*" in\n--version) echo codex-cli 1.0.0;;\n'login status') exit ${status};;\n*) exit 2;;\nesac\n`, { mode: 0o755 });
+  vi.stubEnv('TELLCUT_CODEX', cmd);
+  try {
+    fake(0);
+    expect(await checkChatCli('codex', true)).toMatchObject({ ok: true, detail: 'codex-cli 1.0.0 (signed in)' });
+    fake(1);
+    expect(await checkChatCli('codex', false)).toMatchObject({ ok: true, detail: 'codex-cli 1.0.0' });
+    expect(await checkChatCli('codex', true)).toMatchObject({ ok: false, fix: 'run codex login' });
+  } finally { vi.unstubAllEnvs(); }
+});
 
 test('versions: Claude Code at least the minimum', () => {
   expect(versionAtLeast('2.1.281 (Claude Code)', '2.1.242')).toBe(true);

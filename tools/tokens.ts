@@ -1,32 +1,53 @@
 // How many tokens a chat used (toolkit phase 1, spec 2026-10-16-toolkit-phase1 Task 1):
 //   npm run tokens -- <project id | home>        the page chat's thread (replies record their usage since phase 1); home: every home conversation
+//   npm run tokens -- --all                      saved home and project chats, grouped by engine, model and project
 //   npm run tokens -- --session <file.jsonl>     a Claude Code conversation file (~/.claude/projects/<dir>/<session>.jsonl)
 //   npm run tokens -- --subagents <file.jsonl>   that conversation and each subagent it ran (<session>/subagents/agent-*.jsonl), one line each
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import type { Usage as ChatUsage } from '@tellcut/protocol';
+import { PROJECT_ID } from '../packages/media-node/src/paths.ts';
 import { parseArgsOrExit } from './args.ts';
 
-/** `cost`/`priced`: the Claude API price Claude Code reported (US$) and how many replies reported one (page chat, since 2026-10-17) */
+/** Page chat: `cost` and `priced` cover only replies with a price. `estimated` is the portion calculated
+ *  locally from token rates. Reasoning tokens are already part of output. */
 /** session files only: `cacheWrite1h` the part of cacheWrite on the 1-hour cache (the rest is 5-minute), `rewrites` replies that wrote
  *  more than REWRITE tokens while reading back clearly less than the previous reply's context (the cache had expired and the whole
  *  conversation was written again), `usd` the estimate at list prices of the replies whose model is in PRICES, `unpriced` the replies
  *  of other models (left out of usd) and `unknownModels` their names */
 export interface Totals { replies: number; measured: number; input: number; cacheWrite: number; cacheRead: number; output: number; cost?: number; priced?: number;
+  reasoning?: number; estimated?: number; estimates?: number;
   cacheWrite1h?: number; rewrites?: number; usd?: number; unpriced?: number; unknownModels?: string[] }
 const empty = (): Totals => ({ replies: 0, measured: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0 });
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
-export function sumChat(thread: { messages: Array<{ role: string; usage?: { input: number; cacheWrite: number; cacheRead: number; output: number; cost?: number }; [k: string]: unknown }> }): Totals {
+type Message = { role: string; usage?: ChatUsage; engine?: string; notice?: { kind: string }; [k: string]: unknown };
+type Thread = { sessionId?: string; messages: Message[] };
+const isReply = (m: Message) => m?.role === 'assistant' && m.notice?.kind !== 'moved';
+// Engine belongs to the reply. The thread's current engine can have changed since then.
+const engineOf = (m: Message) => m.usage?.engine ?? m.engine ?? 'claude';
+const validCount = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+const tokens = (t: Totals) => t.input + t.cacheWrite + t.cacheRead + t.output;
+
+export function sumChat(thread: Thread): Totals {
   const t = empty();
   let cost = 0, priced = 0;
   for (const m of thread.messages) {
-    if (m.role !== 'assistant') continue;
+    if (!isReply(m)) continue;
     t.replies++;
-    if (!m.usage) continue;
+    const u = m.usage;
+    if (!u || ![u.input, u.cacheWrite, u.cacheRead, u.output].every(validCount)) continue;
     t.measured++;
-    t.input += n(m.usage.input); t.cacheWrite += n(m.usage.cacheWrite); t.cacheRead += n(m.usage.cacheRead); t.output += n(m.usage.output);
-    if (typeof m.usage.cost === 'number') { priced++; cost += m.usage.cost; }
+    t.input += u.input; t.cacheWrite += u.cacheWrite; t.cacheRead += u.cacheRead; t.output += u.output;
+    if (u.reasoning !== undefined && validCount(u.reasoning)) t.reasoning = (t.reasoning ?? 0) + u.reasoning;
+    if (typeof u.cost === 'number' && Number.isFinite(u.cost) && u.cost >= 0) {
+      priced++; cost += u.cost;
+      if (u.costKind === 'estimated' || (!u.costKind && engineOf(m) === 'codex')) {
+        t.estimated = (t.estimated ?? 0) + u.cost;
+        t.estimates = (t.estimates ?? 0) + 1;
+      }
+    }
   }
   return { ...t, cost, priced };
 }
@@ -84,11 +105,83 @@ export function sumSession(jsonl: string): Totals {
   return { ...t, cacheWrite1h: write1h, rewrites, usd, unpriced, unknownModels: [...unknown] };
 }
 
+function readChat(file: string): Thread {
+  const thread = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(thread?.messages)) throw new Error('缺少 messages');
+  return thread;
+}
+
 /** the home page's conversations: one per browser (_home/home-*.json) and the old single one (_home/chat.json) */
-export function homeThreads(projectsDir: string): Array<{ messages: Parameters<typeof sumChat>[0]['messages'] }> {
+export function homeThreads(projectsDir: string, skipped: string[] = []): Thread[] {
   const home = join(projectsDir, '_home');
   return (existsSync(home) ? readdirSync(home) : []).filter((f) => f === 'chat.json' || /^home-[a-z0-9]{6,24}\.json$/.test(f))
-    .flatMap((f) => { try { return [JSON.parse(readFileSync(join(home, f), 'utf8'))]; } catch { return []; } });
+    .flatMap((f) => { try { return [readChat(join(home, f))]; } catch { skipped.push('_home/' + f); return []; } });
+}
+
+const dollars = (v: number) => v > 0 && v < 0.000001 ? '< US$0.000001'
+  : 'US$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+const chatPrice = (t: Totals) => t.priced && t.cost !== undefined
+  ? `${dollars(t.cost)}（${t.priced}/${t.replies} 則已計價）` : '無可用價格';
+
+function chatPrices(t: Totals): string[] {
+  if (!t.replies) return ['沒有已儲存的回覆'];
+  const priced = t.priced ?? 0, estimates = t.estimates ?? 0;
+  const unpriced = t.measured - priced, missing = t.replies - t.measured;
+  return [
+    `API 換算合計（僅含已知金額） ${chatPrice(t)}`,
+    ...(estimates ? [`依費率估算 ${estimates} 則，共 ${dollars(t.estimated ?? 0)}`] : []),
+    ...(priced > estimates ? [`引擎回報 ${priced - estimates} 則，共 ${dollars((t.cost ?? 0) - (t.estimated ?? 0))}`] : []),
+    ...(unpriced || missing ? [`${unpriced} 則有用量但未計價，${missing} 則沒有用量紀錄`] : []),
+    '只統計尚未清除的 Tellcut 聊天紀錄，實際收費以帳單為準。',
+  ];
+}
+
+/** Keep model names and project labels out of the totals keys. Group on each turn's recorded engine,
+ *  never on the engine currently selected in the UI. */
+export function chatReport(projectsDir: string, target: string): string {
+  const all = target === '--all', skipped: string[] = [];
+  const byProject = new Map<string, Message[]>(), byModel = new Map<string, Message[]>();
+  const seen = new Set<string>(), messages: Message[] = [];
+  const add = (group: Map<string, Message[]>, key: string, m: Message) => {
+    if (!group.has(key)) group.set(key, []);
+    group.get(key)!.push(m);
+  };
+  const include = (project: string, thread: Thread) => {
+    thread.messages.forEach((m, index) => {
+      if (!isReply(m)) return;
+      // During a home-to-project handover both files may briefly contain the same conversation.
+      if (thread.sessionId) {
+        const key = JSON.stringify([thread.sessionId, index, m.time]);
+        if (seen.has(key)) return;
+        seen.add(key);
+      }
+      messages.push(m);
+      const engine = engineOf(m), label = engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude Code' : engine;
+      add(byModel, `${label} · ${m.usage?.model || '模型未記錄'}`, m);
+      if (all) add(byProject, project, m);
+    });
+  };
+  if (target !== 'home') {
+    const ids = all ? (existsSync(projectsDir) ? readdirSync(projectsDir, { withFileTypes: true }) : [])
+      .filter(d => d.isDirectory() && PROJECT_ID.test(d.name)).map(d => d.name).sort() : [target];
+    for (const id of ids) {
+      if (!PROJECT_ID.test(id)) throw new Error(`專案名稱不正確 ${id}`);
+      const file = join(projectsDir, id, '.history', 'chat', 'chat.json');
+      if (!existsSync(file)) {
+        if (all) continue;
+        throw new Error(`找不到 ${file}`);
+      }
+      try { include(id, readChat(file)); }
+      catch { if (!all) throw new Error(`無法讀取 ${file}`); skipped.push(id); }
+    }
+  }
+  if (all || target === 'home') for (const thread of homeThreads(projectsDir, skipped)) include('首頁', thread);
+  const rows = (heading: string, group: Map<string, Message[]>) => group.size ? ['', heading, ...[...group].map(([label, records]) => {
+    const t = sumChat({ messages: records });
+    return `${label}  ${t.measured}/${t.replies} 則有用量  ${tokens(t).toLocaleString('en-US')} tokens  ${chatPrice(t)}`;
+  })] : [];
+  return [...(skipped.length ? [`略過 ${skipped.length} 份無法讀取的紀錄（${skipped.join('、')}），統計可能不完整。`] : []),
+    formatTotals(sumChat({ messages }), 'chat'), ...rows('依引擎與模型', byModel), ...rows('依專案', byProject)].join('\n');
 }
 
 // Replies of a model outside PRICES are left out of the sum. Said before anything else, and in the sum itself: a low sum (US$0.00
@@ -97,15 +190,17 @@ const unpricedHead = (unpriced: number | undefined, models: string[] = []) => (u
 const amount = (usd: number, unpriced = 0) => (!unpriced ? `約 US$${usd.toFixed(2)}`
   : usd > 0 ? `至少 US$${usd.toFixed(2)}（有 ${unpriced} 則沒計價，金額偏低）` : `估計不出來（有 ${unpriced} 則沒計價）`);
 
-export function formatTotals(t: Totals): string {
-  const total = t.input + t.cacheWrite + t.cacheRead + t.output;
+export function formatTotals(t: Totals, mode: 'chat' | 'auto' = 'auto'): string {
+  const total = tokens(t);
   const row = (label: string, v: number) => `${label}${' '.repeat(Math.max(1, 10 - label.length * 2))}${v.toLocaleString('en-US').padStart(14)}${total ? `  ${((v / total) * 100).toFixed(1).padStart(5)}%` : ''}`;
   const estimate = t.usd !== undefined && t.measured ? amount(t.usd, t.unpriced) : '';
   return [...unpricedHead(t.unpriced, t.unknownModels), `回覆 ${t.replies} 則（${t.measured} 則有用量紀錄）`,
     row('新輸入', t.input), row('快取寫入', t.cacheWrite), row('快取讀取', t.cacheRead), row('輸出', t.output), row('合計', total),
+    ...(t.reasoning !== undefined ? [`輸出已包含 ${t.reasoning.toLocaleString('en-US')} 個推理 tokens`] : []),
     ...(t.cacheWrite1h !== undefined ? [`快取寫入裡 1 小時快取 ${t.cacheWrite1h.toLocaleString('en-US')}、5 分鐘快取 ${(t.cacheWrite - t.cacheWrite1h).toLocaleString('en-US')}`] : []),
     ...(t.rewrites !== undefined ? [`整段重寫（快取過期後整段對話重新寫入）${t.rewrites} 次`] : []),
-    ...(t.priced && t.cost !== undefined ? [`改用 Claude API 約 US$${t.cost.toFixed(2)}（${t.priced} 則有 API 換算紀錄；訂閱方案不另外收費）`] : []),
+    ...(mode === 'chat' || t.estimates ? chatPrices(t) :
+      t.priced && t.cost !== undefined ? [`改用 Claude API 約 US$${t.cost.toFixed(2)}（${t.priced} 則有 API 換算紀錄；訂閱方案不另外收費）`] : []),
     ...(estimate ? [`照 Claude API 牌價估計${estimate.replace(/^估計/, '')}`] : [])].join('\n');
 }
 
@@ -133,15 +228,18 @@ export function formatSubagents(all: Array<[string, Totals]>): string {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const usage = '用法：npm run tokens -- <專案名|home>   或   npm run tokens -- --session|--subagents <對話紀錄.jsonl>';
-  const a = parseArgsOrExit(process.argv.slice(2), { '--session': 'value', '--subagents': 'value' }, usage, { maxWords: 1 }), [id] = a.words, projects = join(import.meta.dirname, '..', 'projects');
+  const usage = '用法：npm run tokens -- <專案名|home|--all>   或   npm run tokens -- --session|--subagents <對話紀錄.jsonl>';
+  const a = parseArgsOrExit(process.argv.slice(2), { '--all': 'switch', '--session': 'value', '--subagents': 'value' }, usage, { maxWords: 1 }), [id] = a.words, projects = join(import.meta.dirname, '..', 'projects');
   // one thing to count: a project (or home), or one conversation file
-  if ([id !== undefined, a.has('--session'), a.has('--subagents')].filter(Boolean).length > 1) { console.error(usage); process.exit(2); }
-  if (id === 'home') { console.log(formatTotals(sumChat({ messages: homeThreads(projects).flatMap((t) => t.messages ?? []) }))); process.exit(0); }
-  const file = a.get('--session') ?? a.get('--subagents') ?? (id ? join(projects, id, '.history', 'chat', 'chat.json') : '');
+  if ([id !== undefined, a.has('--all'), a.has('--session'), a.has('--subagents')].filter(Boolean).length !== 1) { console.error(usage); process.exit(2); }
+  if (a.has('--all') || id !== undefined) {
+    try { console.log(chatReport(projects, id ?? '--all')); }
+    catch (e) { console.error((e as Error).message); process.exit(1); }
+    process.exit(0);
+  }
+  const file = a.get('--session') ?? a.get('--subagents');
   if (!file) { console.error(usage); process.exit(2); }
   if (!existsSync(file)) { console.error(`找不到 ${file}`); process.exit(1); }
   if (a.has('--subagents')) { console.log(formatSubagents(sessionAndSubagents(file))); process.exit(0); }
-  const text = readFileSync(file, 'utf8');
-  console.log(formatTotals(a.has('--session') ? sumSession(text) : sumChat(JSON.parse(text))));
+  console.log(formatTotals(sumSession(readFileSync(file, 'utf8'))));
 }

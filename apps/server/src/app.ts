@@ -23,7 +23,7 @@ import { uploadRoutes } from './upload.ts';
 import { presetRoutes, type PresetPoster } from './presets.ts';
 import type { PresetDirs } from '@tellcut/media-node';
 import { sourceRoutes } from './sources.ts';
-import { TELLCUT_ROOT, claudeCmd, type Sources } from '@tellcut/media-node';
+import { TELLCUT_ROOT, claudeCmd, codexCmd, type Sources } from '@tellcut/media-node';
 import { join } from 'node:path';
 
 /** extras: contact sheets and transcripts after each analysis (test servers turn them off: each one loads Whisper) */
@@ -31,6 +31,8 @@ import { join } from 'node:path';
 export interface AppOptions { projectsDir: string; playerDist?: string; editorDist?: string; registry?: Registry; extras?: boolean; liveTimeout?: number;
   /** the claude command for the chat (tests point it at a fake); default TELLCUT_CLAUDE or claude */
   claude?: string;
+  /** Explicitly injecting only a Claude test command keeps that test server off the real Codex account. */
+  codex?: string;
   /** where the presets are read from (tests point them at a temporary folder); default guides/presets and <projectsDir>/_presets */
   presetDirs?: PresetDirs;
   /** the outside sources the API menu lists (tests pass their own); default tellcut/sources.json and sources.local.json */
@@ -71,7 +73,7 @@ export function createApp(o: AppOptions) {
   presetRoutes(r, presetDirs, { projectsDir: o.projectsDir, store, plugins, poster: o.presetPoster, thumb: libraryThumb, holds });
   libraryRoutes(r, { projectsDir: o.projectsDir, store, thumb: libraryThumb });
   sourceRoutes(r, o.sources);
-  const chat = new ChatRunner({ cmd: o.claude ?? claudeCmd(), cwd: tellcutDir, promptFiles: ['apps/server/chat-prompt.md', 'guides/quality.md', 'guides/workflow.md'].map((f) => join(tellcutDir, f)),
+  const chat = new ChatRunner({ cmd: o.claude ?? claudeCmd(), codex: o.codex ?? (o.claude === undefined ? codexCmd() : undefined), cwd: tellcutDir, promptFiles: ['apps/server/chat-prompt.md', 'guides/quality.md', 'guides/workflow.md'].map((f) => join(tellcutDir, f)),
     settingsFile: join(tellcutDir, 'apps/server/chat-settings.json'), projectsDir: o.projectsDir });
   analyzed = chatRoutes(r, store, chat, queue, presetDirs).afterAnalysis;
   deleteRoutes(r, store, { queue, chat, holds, live });

@@ -1,5 +1,5 @@
 // npm run doctor (spec 2026-10-17-studio-handover §8): is everything Tellcut needs on this PC? Only looks — installs nothing,
-// spends no Claude tokens. The first thing to run when something does not work. It prints in English, like setup (checks.ts).
+// spends no model tokens. The first thing to run when something does not work. It prints in English, like setup (checks.ts).
 import { loadProvidersConfig, openSources } from '@tellcut/media-node';
 import { allChecks, table, whisperModelName } from './setup/checks.ts';
 import { providerReport } from './providers.ts';

@@ -2,6 +2,7 @@
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { ChatPanel } from './ChatPanel.tsx';
+import { ChatSession } from './chat.ts';
 import { setLang } from './i18n/lang.ts';
 import { DICTS, t } from './i18n/index.ts';
 
@@ -60,7 +61,27 @@ test('attached material shows as chips above the words and goes out with them; t
   expect(root.querySelector('[data-attach]')).not.toBeNull();
 });
 
-test('a reply shows the tokens it used (total, details on hover); a reply without usage shows none', async () => {
+test('engine choice is shared by home and editor, persisted for new chats and locked during a turn', async () => {
+  const root = document.createElement('div');
+  const api: any = { chat: async () => ({ thread: { engine: 'codex', messages: [] }, running: null }) };
+  const home = new ChatSession('home', api, 'home');
+  await act(() => render(<ChatPanel session={home} welcome={{ title: 'Tellcut' }} />, root));
+  const picker = () => root.querySelector<HTMLSelectElement>('[data-chat-engine]')!;
+  expect(picker().value).toBe('codex');
+  expect(picker().selectedOptions[0].textContent).toBe('GPT-6.3 Astra');
+  await act(() => { picker().value = 'claude'; picker().dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => { await home.load(); }); // a pending GET may describe the previous choice
+  expect(home.state.engine).toBe('claude');
+  const editor = new ChatSession('demo', api);
+  await act(() => render(<ChatPanel session={editor} surface="editor" />, root));
+  expect(picker().value).toBe('claude');
+  await act(async () => { await editor.load(); });
+  expect(picker().value).toBe('codex');
+  await act(() => render(<ChatPanel session={session({ running: true })} surface="editor" />, root));
+  expect(picker().disabled).toBe(true);
+});
+
+test('a reply shows tokens with exact details and flags missing costs and incomplete totals', async () => {
   const root = document.createElement('div');
   const s = session({ messages: [
     { role: 'user', text: '剪', time: 't' },
@@ -70,25 +91,30 @@ test('a reply shows the tokens it used (total, details on hover); a reply withou
   await act(() => render(<ChatPanel session={s} />, root));
   const u = [...root.querySelectorAll<HTMLElement>('[data-usage]')];
   expect(u.length).toBe(1);
-  expect(u[0].textContent).toBe('≈ 1.2 萬 token');
-  expect(u[0].getAttribute('data-tip')).toBe('新輸入 30、快取寫入 2,400、快取讀取 9,570、輸出 300');
+  expect(u[0].textContent).toBe('Claude Code · ≈ 1.2 萬 token · 費用未知');
+  expect(u[0].getAttribute('data-tip')).toBe('共 12,300 tokens\n新輸入 30、快取寫入 2,400、快取讀取 9,570、輸出 300');
+  expect(root.querySelector('[data-thread-total]')!.textContent).toContain('另有 1 則無用量紀錄');
 });
 
-test('a reply shows only its tokens (the Claude API price is in its tooltip); the thread total says what it would cost at API prices', async () => {
+test('legacy replies and Codex share an API estimate with missing prices visible', async () => {
   const root = document.createElement('div');
   const s = session({ messages: [
     { role: 'user', text: '剪', time: 't' },
     { role: 'assistant', text: '舊', time: 't', status: 'done', usage: { input: 0, cacheWrite: 0, cacheRead: 10000, output: 0 } },
     { role: 'user', text: '再剪', time: 't' },
-    { role: 'assistant', text: '好', time: 't', status: 'done', usage: { input: 30, cacheWrite: 2400, cacheRead: 9570, output: 300, cost: 0.4567 } },
+    { role: 'assistant', text: '好', time: 't', status: 'done', usage: { engine: 'codex', model: 'gpt-6.3-astra', input: 30, cacheWrite: 2400, cacheRead: 9570, output: 300, reasoning: 60, cost: 0.4567, costKind: 'estimated' } },
     { role: 'assistant', text: '好', time: 't', status: 'done', usage: { input: 0, cacheWrite: 0, cacheRead: 0, output: 100, cost: 0.004 } },
   ] });
   await act(() => render(<ChatPanel session={s} />, root));
   const u = [...root.querySelectorAll<HTMLElement>('[data-usage]:not([data-thread-total])')];
-  expect(u.map((e) => e.textContent)).toEqual(['≈ 1.0 萬 token', '≈ 1.2 萬 token', '≈ 100 token']);
-  expect(u[1].getAttribute('data-tip')).toBe('新輸入 30、快取寫入 2,400、快取讀取 9,570、輸出 300\n改用 Claude API 約 US$0.46\n用訂閱方案（Pro／Max）時不另外收費，只算進用量額度；這個金額是同樣用量改走 Claude API 計價時大約的價錢');
+  expect(u.map((e) => e.textContent)).toEqual(['Claude Code · ≈ 1.0 萬 token · 費用未知', 'GPT-6.3 Astra · ≈ 1.2 萬 token · API 估算 US$0.46', 'Claude Code · ≈ 100 token · API 估算 US$0.004']);
+  expect(u[1].getAttribute('data-tip')).toBe('gpt-6.3-astra\n共 12,300 tokens\n新輸入 30、快取寫入 2,400、快取讀取 9,570、輸出 300\n輸出已含 60 個推理 tokens\n金額依 API 單價估算，實際扣款以服務商帳單為準。');
   expect(u[0].getAttribute('data-tip')).not.toContain('US$');
-  expect(root.querySelector('[data-thread-total]')!.textContent).toBe('這串對話合計 ≈ 2.2 萬 token · 改用 Claude API 約 US$0.46（1 則較早的回覆沒有 API 換算紀錄）');
+  const total = root.querySelector('[data-thread-total]')!;
+  expect(total.textContent).toBe('這串對話合計 ≈ 2.2 萬 token · API 估算 US$0.46（1 則費用未知）');
+  expect(total.getAttribute('data-tip')).toContain('共 22,400 tokens');
+  expect(total.getAttribute('data-tip')).toContain('Claude Code · ≈ 1.0 萬 token · API 估算 US$0.004');
+  expect(total.getAttribute('data-tip')).toContain('GPT-6.3 Astra · ≈ 1.2 萬 token · API 估算 US$0.46');
 });
 
 const TRAVEL: any = { id: 'travel', order: 1, mine: false, color: '#2f8cff', name: { zh: '旅行精華', en: 'Travel Highlights' }, summary: { zh: 's' },

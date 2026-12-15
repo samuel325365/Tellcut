@@ -15,9 +15,15 @@ export type ChatNotice = MovedNotice | RecoveredNotice;
  *  Chinese words for old pages and old threads, `detail` is the raw cause (a message, an exit code). A failure with no code
  *  (the end of claude's stderr, its own error text) has only `error`, as it came. */
 export type ChatErrorCode = 'chat.notFound' | 'chat.notLoggedIn' | 'chat.startFailed' | 'chat.saveFailed' | 'chat.exited' | 'chat.busy';
-/** Tokens one reply used (all of its model calls together): new input, input written to / read from the prompt cache, output;
- *  `cost`: what Claude Code reports it would cost at Claude API prices (US$), when it says */
-export interface Usage { input: number; cacheWrite: number; cacheRead: number; output: number; cost?: number }
+export type ChatEngine = 'codex' | 'claude';
+export const DEFAULT_CHAT_ENGINE: ChatEngine = 'codex';
+export const CODEX_CHAT_MODEL = 'gpt-6.3-astra';
+/** Token buckets are disjoint. Reasoning is a subset of output. Cost is an API equivalent in USD,
+ *  either calculated from the rate card or supplied by the CLI. A missing value is unknown. */
+export interface Usage {
+  input: number; cacheWrite: number; cacheRead: number; output: number; cost?: number;
+  engine?: ChatEngine; model?: string; reasoning?: number; costKind?: 'estimated' | 'reported';
+}
 export type ChatStatus = 'done' | 'stopped' | 'interrupted' | 'error';
 export type ChatEvent =
   | { type: 'text'; delta: string }
@@ -25,16 +31,21 @@ export type ChatEvent =
   /** a home turn's `npm run new` has made this project (the turn goes on): the home page lists it now */
   | { type: 'project'; id: string }
   /** moved: the home conversation went on in this new project's chat */
-  | { type: 'done'; status: ChatStatus; text: string; error?: string; code?: ChatErrorCode; detail?: string; usage?: Usage; moved?: string };
+  | { type: 'done'; status: ChatStatus; text: string; error?: string; code?: ChatErrorCode; detail?: string; usage?: Usage; moved?: string; engine?: ChatEngine };
 /** preset: on a user message, the preset it was sent with (spec 2026-10-23-presets-and-languages §6.1);
  *  auto: a message the server sent by itself (its text is for the agent; the page shows its own words): the analysis is over,
  *  -partial when part of it failed */
-export interface ChatMessage { role: 'user' | 'assistant'; text: string; time: string; tools?: ChatTool[]; status?: ChatStatus; error?: string; code?: ChatErrorCode; detail?: string; usage?: Usage; preset?: PresetChoice; notice?: ChatNotice; auto?: 'analysis' | 'analysis-partial' }
+export interface ChatMessage { role: 'user' | 'assistant'; text: string; time: string; tools?: ChatTool[]; status?: ChatStatus; error?: string; code?: ChatErrorCode; detail?: string; usage?: Usage; preset?: PresetChoice; notice?: ChatNotice; auto?: 'analysis' | 'analysis-partial'; engine?: ChatEngine }
 /** `spent`: Claude Code's running cost of the session `spentIn` (it reports the whole session's total, resumes included):
  *  what is left after taking it off is the turn's own price */
 /** `sources`: the outside sources the user ticked in the chat's API menu (spec 2026-10-24-api-picker §3); absent: none */
 /** `lang`: the page language of the user's last message, for the messages the server sends by itself */
-export interface ChatThread { sessionId: string; started: boolean; messages: ChatMessage[]; spent?: number; spentIn?: string; sources?: string[]; lang?: Lang }
+export interface ChatThread {
+  sessionId: string; started: boolean; messages: ChatMessage[]; spent?: number; spentIn?: string;
+  sources?: string[]; lang?: Lang; engine?: ChatEngine; promptVersion?: string;
+  /** codex exec resume emits cumulative usage. Keep the last successful reading for this session only. */
+  codexTotals?: Pick<Usage, 'input' | 'cacheWrite' | 'cacheRead' | 'output' | 'reasoning'>;
+}
 /** the words and steps of a reply still running (a leftover claude's are not known: empty) */
 export interface ChatRunning { text: string; tools: ChatTool[] }
 /** GET /api/chat/:thread: the thread as saved, the reply still running, and what of the project's footage is being analysed now,

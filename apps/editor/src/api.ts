@@ -1,6 +1,6 @@
 // Tellcut server API (apps/server). Every failure becomes an ApiError with the server's message and issues.
 import type { Transcript } from '@tellcut/engine';
-import type { AnalyzeResult, BrokenPresetInfo, ChatEvent, ChatTask, ChatThreadView, DeletePreview, GalleryIndex, ImportEvent, ImportResult, JobInfo, Lang, LibraryIndex, LibrarySavePreview, LibraryUsage, LiveEvent, PresetChoice, ProjectLibraryInfo, PresetInfo, ProposalOutcome, SourceInfo, SourceKeySaved, UploadCheckRequest, UploadCheckResult, UploadFile, UploadResult } from '@tellcut/protocol';
+import type { AnalyzeResult, BrokenPresetInfo, ChatEngine, ChatEvent, ChatTask, ChatThreadView, DeletePreview, GalleryIndex, ImportEvent, ImportResult, JobInfo, Lang, LibraryIndex, LibrarySavePreview, LibraryUsage, LiveEvent, PresetChoice, ProjectLibraryInfo, PresetInfo, ProposalOutcome, SourceInfo, SourceKeySaved, UploadCheckRequest, UploadCheckResult, UploadFile, UploadResult } from '@tellcut/protocol';
 import type { PeakInfo, ThumbInfo } from './store.ts';
 
 export class ApiError extends Error {
@@ -133,8 +133,8 @@ export const api = {
   chat: (thread: string) => req<ChatThreadView>(`/api/chat/${enc(thread)}`),
   /** from: 'editor' in the project's editor, 'home' when its chat is used from the home page (its editor is not open);
    *  sources: the APIs ticked in the menu, which go with the message (the page keeps none) */
-  chatSend: (thread: string, text: string, on: (e: ChatEvent) => void, from: 'home' | 'editor', preset?: PresetChoice, lang?: Lang, sources?: string[], task?: ChatTask) =>
-    ndjson(`/api/chat/${enc(thread)}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, from, preset: preset?.id, styles: preset?.styles, fields: preset?.fields, lang, sources, task }) }, on),
+  chatSend: (thread: string, text: string, on: (e: ChatEvent) => void, from: 'home' | 'editor', preset?: PresetChoice, lang?: Lang, sources?: string[], task?: ChatTask, engine?: ChatEngine) =>
+    ndjson(`/api/chat/${enc(thread)}/messages`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text, from, preset: preset?.id, styles: preset?.styles, fields: preset?.fields, lang, sources, task, engine }) }, on),
   /** My blocks (spec 2026-10-29-my-library §4.2–4.4): the library, a project's copies from it, saving into it, copying an entry in */
   library: () => req<LibraryIndex>('/api/library'),
   projectLibrary: (id: string) => req<ProjectLibraryInfo>(`/api/projects/${enc(id)}/library`),

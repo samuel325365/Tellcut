@@ -3,7 +3,7 @@
 // Labels follow the surface (English in the editor); explanations and status notes follow the chosen language on both.
 import type { ComponentChildren } from 'preact';
 import { useCallback, useEffect, useReducer, useRef, useState } from 'preact/hooks';
-import { pickText, type Lang, type PresetInfo } from '@tellcut/protocol';
+import { DEFAULT_CHAT_ENGINE, pickText, type ChatEngine, type Lang, type PresetInfo } from '@tellcut/protocol';
 import type { ChatMessage, ChatSession, ChatTool, Usage } from './chat.ts';
 import { renderMarkdown } from './markdown.tsx';
 import { withAttachments, type Attachment } from './attachments.ts';
@@ -36,24 +36,56 @@ const num = (n: number) => n.toLocaleString('en-US');
 /** tokens in the language's own unit: 萬 / 万 (10,000) for zh and ja, k (1,000) for en */
 export const tokensText = (n: number, lang: Lang = getLang()) => n < 10000 ? t('chat.tokens', { n: num(n) }, lang)
   : t('chat.tokensBig', { n: (n / (lang === 'en' ? 1000 : 10000)).toFixed(1) }, lang);
-/** what Claude Code says the tokens would cost at Claude API prices — never what was charged: on a subscription nothing is */
-export const costText = (usd: number) => t('chat.apiPrice', { usd: `US$${usd < 0.01 ? usd.toFixed(3) : usd.toFixed(2)}` });
-const total = (u: Usage) => u.input + u.cacheWrite + u.cacheRead + u.output;
-/** one reply: its tokens; the API price only in the tooltip (the film's estimate is the thread total) */
-function UsageLine({ u }: { u: Usage }) {
-  const tip = t('chat.usageTip', { input: num(u.input), cacheWrite: num(u.cacheWrite), cacheRead: num(u.cacheRead), output: num(u.output) });
-  const full = u.cost !== undefined ? `${tip}\n${costText(u.cost)}\n${t('chat.priceNote')}` : tip;
-  return <div class="usage" data-usage data-tip={full} aria-label={full}>{tokensText(total(u))}</div>;
+const ENGINE_LABELS: Record<ChatEngine, string> = { codex: 'GPT-6.3 Astra', claude: 'Claude Code' };
+/** Preserve small prices on short turns. Both engines show API-equivalent estimates in US dollars. */
+export function costText(usd: number) {
+  const digits = usd >= 0.01 || usd === 0 ? 2 : usd >= 0.001 ? 3 : 6;
+  return t('chat.apiPrice', { usd: usd > 0 && usd < 0.000001 ? '< US$0.000001' : 'US$' + usd.toFixed(digits) });
 }
-/** the whole thread so far: tokens and, for the replies that recorded it, what they would cost at Claude API prices */
+
+const total = (u: Usage) => u.input + u.cacheWrite + u.cacheRead + u.output;
+const hasCost = (u: Usage) => u.cost !== undefined && Number.isFinite(u.cost) && u.cost >= 0;
+function summary(us: Usage[]) {
+  const priced = us.filter(hasCost);
+  const usd = priced.reduce((n, u) => n + u.cost!, 0);
+  return [tokensText(us.reduce((n, u) => n + total(u), 0)), priced.length ? costText(usd) : t('chat.unpriced')].join(' · ')
+    + (priced.length && priced.length < us.length ? tn('chat.noPrice', us.length - priced.length) : '');
+}
+function breakdown(us: Usage[]) {
+  const sum = (key: 'input' | 'cacheRead' | 'cacheWrite' | 'output' | 'reasoning') => us.reduce((n, u) => n + (u[key] ?? 0), 0);
+  const tokens = t('chat.exactTokens', { n: num(us.reduce((n, u) => n + total(u), 0)) });
+  const counts = t('chat.usageTip', { input: num(sum('input')), cacheWrite: num(sum('cacheWrite')), cacheRead: num(sum('cacheRead')), output: num(sum('output')) });
+  // The reasoning token count describes a subset of output, so it never increases the total.
+  return [tokens, counts, sum('reasoning') ? t('chat.reasoning', { n: num(sum('reasoning')) }) : ''].filter(Boolean).join('\n');
+}
+
+function UsageLine({ message }: { message: ChatMessage }) {
+  const u = message.usage!;
+  // Unlabelled records predate the engine selector and came from Claude Code.
+  const engine = u.engine ?? message.engine ?? 'claude';
+  const details = [u.model, breakdown([u]), hasCost(u) ? t('chat.priceNote') : ''].filter(Boolean).join('\n');
+  return <details class="usage">
+    <summary data-usage data-tip={details}>{ENGINE_LABELS[engine]} · {summary([u])}</summary>
+    <div class="usage-details">{details}</div>
+  </details>;
+}
+
 function ThreadTotal({ messages }: { messages: ChatMessage[] }) {
-  const us = messages.map((m) => m.usage).filter((u): u is Usage => !!u);
-  if (us.length < 2) return null;
-  const priced = us.filter((u) => u.cost !== undefined), usd = priced.reduce((a, u) => a + u.cost!, 0);
-  const sum = `${tokensText(us.reduce((a, u) => a + total(u), 0))}${priced.length ? ` · ${costText(usd)}` : ''}`;
-  return <div class="usage thread-total" data-thread-total data-tip={t('chat.priceNote')} aria-label={t('chat.priceNote')}>
-    {t('chat.threadTotal', { tokens: sum })}
-    {priced.length && priced.length < us.length ? tn('chat.noPrice', us.length - priced.length) : ''}</div>;
+  const replies = messages.filter(m => m.role === 'assistant' && m.notice?.kind !== 'moved');
+  const us = replies.flatMap(m => m.usage ? [m.usage] : []);
+  if (replies.length < 2 || !us.length) return null;
+  const engines = (['codex', 'claude'] as const).map(engine => {
+    const group = replies.flatMap(m => m.usage && (m.usage.engine ?? m.engine ?? 'claude') === engine ? [m.usage] : []);
+    return group.length ? ENGINE_LABELS[engine] + ' · ' + summary(group) : '';
+  }).filter(Boolean);
+  const details = [breakdown(us), ...engines, us.some(hasCost) ? t('chat.priceNote') : ''].filter(Boolean).join('\n');
+  return <details class="usage thread-total">
+    <summary data-thread-total data-tip={details}>
+      {t('chat.threadTotal', { tokens: summary(us) })}
+      {replies.length > us.length && tn('chat.noUsage', replies.length - us.length)}
+    </summary>
+    <div class="usage-details">{details}</div>
+  </details>;
 }
 
 function Message({ m, presetNames }: { m: ChatMessage; presetNames?: Record<string, string> }) {
@@ -72,7 +104,7 @@ function Message({ m, presetNames }: { m: ChatMessage; presetNames?: Record<stri
         {m.status === 'stopped' && <div class="note">{t('chat.stopped')}</div>}
         {m.status === 'interrupted' && <div class="note">{t('chat.interrupted')}</div>}
         {m.status === 'error' && m.error && <div class="note err">{chatErrorText(m)}</div>}
-        {m.usage && <UsageLine u={m.usage} />}
+        {m.usage && <UsageLine message={m} />}
       </div>
     </div>
   );
@@ -168,6 +200,12 @@ export function ChatPanel({ session, surface = 'home', hint, welcome, attachment
           aria-label={t('api.buttonTip')} onClick={() => setPicking(!picking)}>
           <IconPlug size={16} />{uiLabel('api.button', surface)}{picked.length > 0 && <span class="n">{picked.length}</span>}</button>}
         <span class="grow" />
+        <select class="engine-picker" data-chat-engine aria-label={t('chat.engine')} data-tip={t('chat.engineTip')}
+          disabled={s.running} value={s.engine ?? DEFAULT_CHAT_ENGINE}
+          onChange={(e) => session.setEngine(e.currentTarget.value as ChatEngine)}>
+          <option value="codex">{ENGINE_LABELS.codex}</option>
+          <option value="claude">{ENGINE_LABELS.claude}</option>
+        </select>
         {s.running
           ? <button class="round stop" data-chat-stop data-tip={t('chat.stop')} aria-label={t('chat.stop')} onClick={() => void session.stop()}><IconStop /></button>
           : <button class="round send" data-chat-send data-tip={t('chat.send')} aria-label={t('chat.send')} disabled={!canSend} onClick={send}><IconArrowUp /></button>}

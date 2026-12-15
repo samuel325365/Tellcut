@@ -1,5 +1,6 @@
 // One chat thread in the browser (spec 2026-10-16-in-editor-chat §2.3): its messages, the reply streaming in, stop/clear.
-import type { AnalysisState, ChatEvent, ChatMessage, ChatTask, ChatThreadView, ChatTool, Lang, PresetChoice, SourceInfo, SourceKeySaved, Usage } from '@tellcut/protocol';
+import type { AnalysisState, ChatEngine, ChatEvent, ChatMessage, ChatTask, ChatThreadView, ChatTool, Lang, PresetChoice, SourceInfo, SourceKeySaved, Usage } from '@tellcut/protocol';
+import { DEFAULT_CHAT_ENGINE } from '@tellcut/protocol';
 import { getLang } from './i18n/lang.ts';
 import { errText } from './i18n/index.ts';
 import { chatErrorText } from './i18n/format.ts';
@@ -9,7 +10,7 @@ export type { ChatEvent, ChatMessage, ChatTool, Usage };
 export interface ChatApi {
   chat(thread: string): Promise<ChatThreadView>;
   /** sources: the APIs ticked on this page, sent with the message (left out: the server keeps the thread's last ones) */
-  chatSend(thread: string, text: string, on: (e: ChatEvent) => void, from: 'home' | 'editor', preset?: PresetChoice, lang?: Lang, sources?: string[], task?: ChatTask): Promise<void>;
+  chatSend(thread: string, text: string, on: (e: ChatEvent) => void, from: 'home' | 'editor', preset?: PresetChoice, lang?: Lang, sources?: string[], task?: ChatTask, engine?: ChatEngine): Promise<void>;
   chatAttach(thread: string, on: (e: ChatEvent) => void, signal?: AbortSignal): Promise<void>;
   chatStop(thread: string): Promise<unknown>;
   chatClear(thread: string): Promise<unknown>;
@@ -18,12 +19,30 @@ export interface ChatApi {
   saveSourceKey?(id: string, key: string): Promise<SourceKeySaved>;
 }
 
-/** analyzing: the project's material is being analysed; the server tells Claude to go on when it is done */
+const ENGINE_KEY = 'tellcut.chat.engine';
+const isEngine = (v: unknown): v is ChatEngine => v === 'claude' || v === 'codex';
+function preferredEngine(): ChatEngine {
+  try {
+    const engine = localStorage.getItem(ENGINE_KEY);
+    if (isEngine(engine)) return engine;
+  } catch { /* Storage may be disabled. */ }
+  return DEFAULT_CHAT_ENGINE;
+}
+
+/** analyzing: the project's material is being analysed; the server continues the chat when it is done */
 /** sources: the outside sources ticked in the API menu on this page (sent with each message; the agent may use only those) */
-export interface ChatState { sources?: string[]; messages: ChatMessage[]; running: boolean; partial: { text: string; tools: ChatTool[] } | null; error: string; /** words the server refused (a reply already running there): the chat box takes them back */ unsent?: string; /** what is being analysed now, in words */ analyzing?: string | null; /** the same as codes (a server too old to send them leaves it out): the page words it in its language */ analysis?: AnalysisState | null }
+export interface ChatState { engine: ChatEngine; sources?: string[]; messages: ChatMessage[]; running: boolean; partial: { text: string; tools: ChatTool[] } | null; error: string; /** words the server refused (a reply already running there): the chat box takes them back */ unsent?: string; /** what is being analysed now, in words */ analyzing?: string | null; /** the same as codes (a server too old to send them leaves it out): the page words it in its language */ analysis?: AnalysisState | null }
 
 export class ChatSession {
-  state: ChatState = { messages: [], running: false, partial: null, error: '' };
+  state: ChatState = { engine: preferredEngine(), messages: [], running: false, partial: null, error: '' };
+  // A choice made while the initial GET or an analysis poll is in flight wins over that older reply.
+  private pickedEngine?: ChatEngine;
+  setEngine(engine: ChatEngine) {
+    if (this.state.running || !isEngine(engine)) return;
+    this.pickedEngine = engine;
+    try { localStorage.setItem(ENGINE_KEY, engine); } catch { /* Keep it in this session. */ }
+    this.set({ engine });
+  }
   /** called after every finished turn (the home page re-reads the project list) */
   onTurnEnd?: () => void;
   /** a project the running home turn has just made (the home page re-reads the project list without waiting for the turn's end) */
@@ -54,7 +73,8 @@ export class ChatSession {
     catch (e) { if (!this.closed && !quiet) this.set({ error: errText(e), running: false, partial: null }); return false; }
     // this tab streams the turn: the read after it shows the saved thread (and looks again while analysing)
     if (this.following || this.closed) return true;
-    this.set({ messages: r.thread.messages, error: '', running: !!r.running, partial: r.running ? { text: r.running.text, tools: [...r.running.tools] } : null, analyzing: r.analyzing ?? null, analysis: r.analysis ?? null });
+    const engine = this.pickedEngine ?? (isEngine(r.thread.engine) ? r.thread.engine : this.state.engine);
+    this.set({ engine, messages: r.thread.messages, error: '', running: !!r.running, partial: r.running ? { text: r.running.text, tools: [...r.running.tools] } : null, analyzing: r.analyzing ?? null, analysis: r.analysis ?? null });
     // while the material is analysed and nobody replies, look again now and then: the reply the server starts when it is done shows up
     clearTimeout(this.poll);
     if (r.analyzing && !r.running) this.poll = setTimeout(() => void this.load(), ChatSession.POLL);
@@ -87,7 +107,7 @@ export class ChatSession {
     this.following = true;
     this.busy = false;
     let failed: unknown = null;
-    try { await this.api.chatSend(this.thread, t, (e) => this.on(e), this.from, preset, getLang(), this.picksSources ? this.state.sources ?? [] : undefined, task); }
+    try { await this.api.chatSend(this.thread, t, (e) => this.on(e), this.from, preset, getLang(), this.picksSources ? this.state.sources ?? [] : undefined, task, this.state.engine); }
     catch (e) { failed = e; }
     finally { this.following = false; }
     if (this.closed) return;
@@ -116,7 +136,7 @@ export class ChatSession {
     if (e.type === 'text') { this.set({ partial: { ...p, text: p.text + e.delta } }); return; }
     if (e.type === 'tool') { this.set({ partial: { ...p, tools: [...p.tools, e.tool] } }); return; }
     if (e.type === 'project') { if (!this.closed) this.onProject?.(e.id); return; }
-    const msg: ChatMessage = { role: 'assistant', text: e.text || p.text, time: new Date().toISOString(), tools: p.tools, status: e.status, ...(e.error ? { error: e.error } : {}),
+    const msg: ChatMessage = { role: 'assistant', engine: e.engine ?? e.usage?.engine ?? this.state.engine, text: e.text || p.text, time: new Date().toISOString(), tools: p.tools, status: e.status, ...(e.error ? { error: e.error } : {}),
       ...(e.code ? { code: e.code } : {}), ...(e.detail !== undefined ? { detail: e.detail } : {}), ...(e.usage ? { usage: e.usage } : {}) };
     if (e.code === 'chat.busy') this.busy = true;
     this.set({ messages: [...this.state.messages, msg], running: false, partial: null, error: e.status === 'error' ? chatErrorText(e) : '' });

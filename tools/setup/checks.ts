@@ -1,5 +1,5 @@
 // What Tellcut needs on a PC, checked one by one (spec 2026-10-17-studio-handover §7–8). npm run setup installs what it can and
-// then runs these; npm run doctor only runs these (nothing is installed, no Claude tokens are spent).
+// then runs these. Neither command sends chat messages to check sign-in.
 // Everything here is in English, like examples.ts: the people who run setup and doctor have just cloned Tellcut from GitHub
 // (the other tools print Chinese). Texts that come from media-node are Chinese there: a provider's check and a source's check
 // carry their own English beside it (ProviderStatus.en, SourceError.en), the rest (an ExeSpec's install) get theirs here.
@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { chromeSpec, CLAUDE, CLAUDE_MIN_VERSION, claudeEnv, editorBuildStale, facesProvider, FFMPEG, FFPROBE, loadProvidersConfig, locate, modelsDir, ocrProvider, onPathDirs, playerBuildStale, PY_PROJECT, runUv, TELLCUT_ROOT, UV, VENDOR_DIR, type ExeSpec, type Provider, type ProviderStatus } from '@tellcut/media-node';
+import { chromeSpec, CLAUDE, CLAUDE_MIN_VERSION, claudeCmd, claudeEnv, CODEX, codexCmd, editorBuildStale, facesProvider, FFMPEG, FFPROBE, loadProvidersConfig, locate, modelsDir, ocrProvider, playerBuildStale, PY_PROJECT, runUv, shellQuote, TELLCUT_ROOT, UV, type ExeSpec, type Provider, type ProviderStatus } from '@tellcut/media-node';
 
 const run = promisify(execFile);
 /** a whole command line through the shell (claude is a .cmd file; TELLCUT_CLAUDE may be a command with arguments) */
@@ -37,7 +37,7 @@ export const hasCjk = (s: string) => /[⺀-鿿＀-￯]/.test(s);
 /** `s` when it reads in English (a system's own error message mostly does), else undefined */
 const english = (s: string | undefined) => (s && !hasCjk(s) ? s : undefined);
 
-/** the row name of the Claude Code check (setup asks for the login only when it passed) */
+export const CODEX_CHECK = 'Codex CLI (codex)';
 export const CLAUDE_CHECK = 'Claude Code (claude)';
 
 /** how to install each program, in English (media-node's ExeSpec.install is in Chinese, for the other tools) */
@@ -47,7 +47,8 @@ export function installHint(spec: ExeSpec, platform: NodeJS.Platform = process.p
       : 'run npm run setup in tellcut/ (it downloads it into tellcut/vendor/ffmpeg)',
     TELLCUT_UV: 'run npm run setup in tellcut/ (it downloads it into tellcut/vendor/uv)',
     TELLCUT_CHROME: 'install Google Chrome (https://www.google.com/chrome/). Export and check need the real Chrome: the Chromium Playwright downloads cannot play H.264',
-    TELLCUT_CLAUDE: 'install Claude Code and sign in (https://claude.com/claude-code): the chat in the editor runs on it',
+    TELLCUT_CODEX: 'install Codex CLI (npm install -g @openai/codex) and run codex login',
+    TELLCUT_CLAUDE: 'install Claude Code (https://claude.com/claude-code) and run claude to sign in',
   };
   hints.TELLCUT_FFPROBE = hints.TELLCUT_FFMPEG;
   return hints[spec.env] ?? english(spec.install) ?? `install ${spec.name}, or point ${spec.env} at it`;
@@ -202,27 +203,36 @@ export function checkChrome(): Check {
   return f ? { name: 'Google Chrome', ok: true, detail: `${f.path} (${fromLabel[f.from]})` } : { name: 'Google Chrome', ok: false, detail: 'not found', fix: installHint(spec) };
 }
 
-/** Claude Code is there and starts (no request, no tokens). */
-export async function checkClaude(): Promise<Check> {
-  const own = process.env.TELLCUT_CLAUDE;
-  if (!own && !onPathDirs('claude', { env: process.env, exists: existsSync, vendorDir: VENDOR_DIR, platform: process.platform })) return { name: CLAUDE_CHECK, ok: false, detail: 'not found', fix: installHint(CLAUDE) };
+/** The status probes use local login state. Never echo account details or send a test prompt. */
+export async function checkChatCli(engine: 'codex' | 'claude', login: boolean): Promise<Check> {
+  const codex = engine === 'codex', spec = codex ? CODEX : CLAUDE, name = codex ? CODEX_CHECK : CLAUDE_CHECK;
+  if (!locate(spec)) return { name, ok: false, detail: 'not found', fix: installHint(spec) };
+  if (codex && process.platform === 'win32' && /["%\r\n]/.test(codexCmd()))
+    return { name, ok: false, detail: 'invalid TELLCUT_CODEX', fix: 'use the executable path without quotes' };
+  const cmd = codex ? shellQuote(codexCmd()) : claudeCmd();
+  let version: string;
   try {
-    const { stdout } = await runLine(`${own ?? 'claude'} --version`);
-    const line = stdout.trim().split(/\r?\n/)[0];
-    // the page chat's 1-hour cache and its isolation need a recent Claude Code (CLAUDE_MIN_VERSION)
-    if (versionAtLeast(line, CLAUDE_MIN_VERSION) === false) return { name: CLAUDE_CHECK, ok: false, detail: `${line}: too old, Tellcut needs ${CLAUDE_MIN_VERSION} or later`, fix: 'run claude update in a terminal' };
-    return { name: CLAUDE_CHECK, ok: true, detail: line };
-  } catch (e) { return { name: CLAUDE_CHECK, ok: false, detail: `does not run: ${(e as Error).message.slice(0, 100)}`, fix: installHint(CLAUDE) }; }
+    const { stdout } = await runLine(`${cmd} --version`);
+    version = stdout.trim().split(/\r?\n/)[0];
+    if (!codex && versionAtLeast(version, CLAUDE_MIN_VERSION) === false)
+      return { name, ok: false, detail: `${version}: too old, Tellcut needs ${CLAUDE_MIN_VERSION} or later`, fix: 'run claude update in a terminal' };
+  } catch { return { name, ok: false, detail: 'does not run', fix: installHint(spec) }; }
+  if (!login) return { name, ok: true, detail: version };
+  try {
+    const { stdout } = await runLine(`${cmd} ${codex ? 'login status' : 'auth status --json'}`);
+    if (codex || JSON.parse(stdout).loggedIn === true) return { name, ok: true, detail: `${version} (signed in)` };
+  } catch { /* a failed status check can contain private account information */ }
+  return { name, ok: false, detail: `${version} (could not confirm sign-in)`, fix: codex ? 'run codex login' : 'run claude and sign in' };
 }
 
-/** One tiny request: tells whether Claude Code is logged in (setup only; it spends a few tokens). */
-export async function checkClaudeLogin(): Promise<Check> {
-  const name = 'Claude Code sign-in', fix = 'run claude in a terminal and sign in';
-  try {
-    const { stdout } = await runLine(`${process.env.TELLCUT_CLAUDE ?? 'claude'} -p "Reply with the single word OK." --output-format json`, 180000);
-    const r = JSON.parse(stdout.trim().split(/\r?\n/).pop() ?? '{}') as { is_error?: boolean; result?: string };
-    return r.is_error ? { name, ok: false, detail: String(r.result ?? '').slice(0, 100), fix } : { name, ok: true, detail: 'it answers' };
-  } catch (e) { return { name, ok: false, detail: (e as Error).message.slice(0, 120), fix }; }
+/** Either engine is sufficient. The user chooses the engine explicitly in chat. */
+export function chatChecks(codex: Check, claude: Check): Check[] {
+  if (!codex.ok && !claude.ok) return [{ name: 'Chat engines', ok: false,
+    detail: `Codex CLI ${codex.detail}, Claude Code ${claude.detail}`, fix: `${codex.fix} or ${claude.fix}` }];
+  if (!codex.ok) return [{ ...codex, ok: true, warn: `Select Claude Code in chat or ${codex.fix}` }, claude];
+  if (!claude.ok) return claude.detail === 'not found' ? [codex]
+    : [codex, { ...claude, ok: true, warn: `To use Claude Code, ${claude.fix}` }];
+  return [codex, claude];
 }
 
 /** The table at the end of setup and doctor. */
@@ -262,10 +272,11 @@ export async function providerCheck(name: string, p: Provider): Promise<Check> {
 }
 
 /** Every check doctor runs, in the order a newcomer fixes them. */
-export async function allChecks(o: { whisperModel: string }): Promise<Check[]> {
-  const [ffmpeg, uv, claude] = await Promise.all([checkFfmpeg(), checkUv(), checkClaude()]);
+export async function allChecks(o: { whisperModel: string; login?: boolean }): Promise<Check[]> {
+  const login = o.login ?? true;
+  const [ffmpeg, uv, codex, claude] = await Promise.all([checkFfmpeg(), checkUv(), checkChatCli('codex', login), checkChatCli('claude', login)]);
   const python = await checkPython();
   const config = loadProvidersConfig();
   const [faces, ocr, named, families] = await Promise.all([providerCheck('Face detection', facesProvider(config)), providerCheck('Text recognition', ocrProvider(config)), namedFonts().catch(() => []), googleFamilies().catch(() => [])]);
-  return [checkPlatform(), checkNode(), checkNpm(), uv, ...ffmpeg, python, checkWhisperModel(o.whisperModel), faces, ocr, checkFonts(undefined, named, families), ...checkBuilds(), checkChrome(), claude];
+  return [checkPlatform(), checkNode(), checkNpm(), uv, ...ffmpeg, python, checkWhisperModel(o.whisperModel), faces, ocr, checkFonts(undefined, named, families), ...checkBuilds(), checkChrome(), ...chatChecks(codex, claude)];
 }
