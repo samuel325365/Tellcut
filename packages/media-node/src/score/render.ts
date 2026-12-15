@@ -1,9 +1,11 @@
 // Score → sound (toolkit phase 3): events become samples, a little room is added, the level is set, and the result is the same every time.
+import { phrasing, tameAttacks } from './soft.ts';
 import * as S from './synth.ts';
 import { mtof } from './theory.ts';
 import { arrangement, composeEvents, STYLES, type Inst, type ScoreEvent, type Style } from './styles.ts';
 
 export interface ScoreInfo {
+  tone?: 'classic' | 'soft';
   style: string; bpm: number; key: string; seed: number; bars: number; sampleRate: number;
   /** length in seconds including the last chord ringing out */
   duration: number;
@@ -67,6 +69,7 @@ function room(sr: number, send: Float32Array): { L: Float32Array; R: Float32Arra
 }
 
 export interface ScoreOptions {
+  tone?: 'classic' | 'soft';
   style: string;
   /** styles beyond the built-in five (a project's own, or the library's), by id */
   styles?: Record<string, Style>;
@@ -86,7 +89,9 @@ export function generateScore(o: ScoreOptions): Score {
   if (!(bpm >= 40 && bpm <= 200)) throw new Error(`速度 ${bpm} BPM 不在 40–200 之間`);
   const bar = (60 / bpm) * 4, bars = Math.max(4, o.bars ?? Math.round(o.length / bar)), tail = 1.6, seconds = bars * bar + tail;
   const r = S.rng(seed * 7919 + 13);
-  const events = composeEvents(style, { bpm, key, bars, rng: r, cues: o.cues });
+  if (o.tone !== undefined && o.tone !== 'soft' && o.tone !== 'classic') throw new Error('配樂音色請用 classic 或 soft');
+  const notes = composeEvents(style, { bpm, key, bars, rng: r, cues: o.cues });
+  const events = o.tone === 'soft' ? phrasing(notes, seed, bar, Object.values(o.cues ?? {})) : notes;
   const n = Math.ceil(seconds * sr), L = new Float32Array(n), R = new Float32Array(n), send = new Float32Array(n);
   const cache = new Map<string, Float32Array>();
   const noise = S.rng(seed * 104729 + 7);
@@ -100,6 +105,7 @@ export function generateScore(o: ScoreOptions): Score {
   }
   const wet = room(sr, send);
   for (let i = 0; i < n; i++) { L[i] += wet.L[i]; R[i] += wet.R[i]; }
+  if (o.tone === 'soft') tameAttacks(L, R, sr);
   // master: a one-pole high-pass for rumble, level to about -19 dBFS RMS, soft clip, fade the last third of a second
   let hl = 0, hr = 0, sum = 0;
   const a = Math.exp((-2 * Math.PI * 28) / sr);
@@ -111,7 +117,7 @@ export function generateScore(o: ScoreOptions): Score {
     R[i] = (Math.tanh(R[i] * g * 1.1) / 1.1) * f;
   }
   const roles = Array.from({ length: bars }, (_, i) => arrangement(bars).role(i));
-  return { info: { style: o.style, bpm, key, seed, bars, sampleRate: sr, duration: +seconds.toFixed(3), barStarts: Array.from({ length: bars }, (_, i) => +(i * bar).toFixed(4)), roles }, L, R, events };
+  return { info: { ...(o.tone === 'soft' ? { tone: o.tone } : {}), style: o.style, bpm, key, seed, bars, sampleRate: sr, duration: +seconds.toFixed(3), barStarts: Array.from({ length: bars }, (_, i) => +(i * bar).toFixed(4)), roles }, L, R, events };
 }
 
 /** 16-bit stereo PCM WAV bytes. */

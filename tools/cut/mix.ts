@@ -3,14 +3,14 @@ import { basename } from 'node:path';
 import { addItem, r6, resolveTimes, type Project, type Transcript } from '@tellcut/engine';
 import { loadAllStyles, scoreFiles, STYLES } from '@tellcut/media-node';
 
-export interface ScoreRequest { style: string; bpm?: number; key?: string; seed?: number; name?: string; gain?: number; fadeIn?: number; fadeOut?: number; cues?: Record<string, number> }
+export interface ScoreRequest { style: string; tone?: 'classic' | 'soft'; bpm?: number; key?: string; seed?: number; name?: string; gain?: number; fadeIn?: number; fadeOut?: number; cues?: Record<string, number> }
 
 /** Composes the score asked for with Cut.score(): whole bars that run at least to the film's end, the first beat at 0. */
 export async function addScore(p: Project, dir: string, s: ScoreRequest, duration: number) {
   const { styles } = await loadAllStyles(dir), style = STYLES[s.style] ?? styles[s.style];
   if (!style) throw new Error(`沒有「${s.style}」這個配樂風格（npm run score -- --styles ${basename(dir)}）`);
   const bpm = s.bpm ?? style.defaults.bpm, bar = (60 / bpm) * 4, bars = Math.max(4, Math.ceil((duration - 1.2) / bar));
-  const w = scoreFiles(dir, { style: s.style, styles, bars, length: bars * bar, bpm, key: s.key, seed: s.seed, name: s.name, cues: s.cues });
+  const w = scoreFiles(dir, { style: s.style, tone: s.tone, styles, bars, length: bars * bar, bpm, key: s.key, seed: s.seed, name: s.name, cues: s.cues });
   p.media[w.mediaId] = { path: w.rel, duration: w.info.duration };
   const len = r6(Math.min(duration, w.info.duration));
   addItem(p, { track: 'music', item: { media: w.mediaId, in: 0, start: 0, end: len, gain: s.gain ?? -4, fadeIn: s.fadeIn ?? 0, fadeOut: Math.min(s.fadeOut ?? 1.2, len / 2), toEnd: true } });

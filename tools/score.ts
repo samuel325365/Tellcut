@@ -1,5 +1,5 @@
 // Background music for a project (toolkit phase 3):
-//   npm run score -- <專案> --style <風格> [--length 秒] [--bpm N] [--key Am] [--seed N] [--name 名稱]
+//   npm run score -- <專案> --style <風格> [--length 秒] [--bpm N] [--key Am] [--seed N] [--name 名稱] [--tone classic|soft]
 //   npm run score -- --styles [<專案>]          the styles: built-in, the library (tellcut/score-library), and the project's own (projects/<id>/score)
 // Writes media/score-<名稱>.wav (+ .json with the bars) and registers it as the music `score-<名稱>`; put it on the timeline with c.music('score-<名稱>').
 // A style written for one project lives in projects/<id>/score/<名稱>.js; when it turns out good, `npm run promote-style` moves it into the library.
@@ -28,8 +28,8 @@ export function listStyles(loaded: LoadedStyles = { styles: {}, errors: [], warn
   ].join('\n');
 }
 
-const USAGE = '用法：npm run score -- <專案> --style <風格> [--length 秒] [--bpm N] [--key Am] [--seed N] [--name 名稱]';
-const SCORE_FLAGS: FlagSpec = { '--styles': 'switch', '--style': 'value', '--length': 'value', '--bpm': 'value', '--key': 'value', '--seed': 'value', '--name': 'value' };
+const USAGE = '用法：npm run score -- <專案> --style <風格> [--length 秒] [--bpm N] [--key Am] [--seed N] [--name 名稱] [--tone classic|soft]';
+const SCORE_FLAGS: FlagSpec = { '--styles': 'switch', '--style': 'value', '--length': 'value', '--bpm': 'value', '--key': 'value', '--seed': 'value', '--name': 'value', '--tone': 'value' };
 
 export async function main(argv: string[]): Promise<string> {
   const flags = parseArgs(argv, SCORE_FLAGS, `${USAGE}\n   或：npm run score -- --styles [<專案>]`, { maxWords: 1 }), [id] = flags.words;
@@ -53,7 +53,9 @@ export async function main(argv: string[]): Promise<string> {
     if (!v.trim() || !Number.isFinite(n) || (positive && !(n > 0))) throw new Usage(`${k}「${v}」要是${positive ? '大於 0 的' : ''}數字`);
     return n;
   };
-  const r = writeScore(projectDir(id), { style, styles: loaded.styles, length: num('--length') ?? 30, bpm: num('--bpm'), key: flags.get('--key'), seed: num('--seed', false), name: flags.get('--name') });
+  const tone = flags.get('--tone');
+  if (tone !== undefined && tone !== 'soft' && tone !== 'classic') throw new Usage('--tone 請用 classic 或 soft');
+  const r = writeScore(projectDir(id), { style, tone, styles: loaded.styles, length: num('--length') ?? 30, bpm: num('--bpm'), key: flags.get('--key'), seed: num('--seed', false), name: flags.get('--name') });
   const i = r.info;
   return `${r.mediaId}：${i.style}，${i.bpm} BPM，${i.key}，${i.bars} 小節，${i.duration.toFixed(1)} 秒 → ${r.wav}\n放進時間軸：c.music('${r.mediaId}')（第一拍在 0 秒，每小節 ${(i.barStarts[1] ?? 0).toFixed(2)} 秒）`;
 }

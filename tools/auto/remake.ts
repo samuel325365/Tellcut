@@ -121,7 +121,7 @@ export async function inheritMedia(src:string,dir:string,source:Project,personal
     }
     const {styles}=await loadAllStyles(dir);
     if(styles[style] && !spec.cues) {
-      const w=scoreFiles(dir,{style,styles,bpm,bars,length:bars*240/bpm,key,seed,name:id.slice(6)});
+      const w=scoreFiles(dir,{style,styles,bpm,bars,tone:spec.tone,length:bars*240/bpm,key,seed,name:id.slice(6)});
       m.duration=w.info.duration;
     }
   }

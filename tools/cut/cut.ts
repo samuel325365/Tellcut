@@ -921,7 +921,7 @@ export class Cut {
    * Generated background music under the whole edit (toolkit phase 3; styles: npm run score -- --styles <專案>). It is composed at save(),
    * when the film's length is known, so it closes on its last chord as the film ends. Gain in dB.
    */
-  score(style: string, o: { bpm?: number; key?: string; seed?: number; name?: string; gain?: number; fadeIn?: number; fadeOut?: number; /** moments the style may answer, film seconds by name (its ctx.cues) */ cues?: Record<string, number> } = {}) {
+  score(style: string, o: { tone?: 'classic' | 'soft'; bpm?: number; key?: string; seed?: number; name?: string; gain?: number; fadeIn?: number; fadeOut?: number; /** moments the style may answer, film seconds by name (its ctx.cues) */ cues?: Record<string, number> } = {}) {
     for (const [k, v] of Object.entries(o.cues ?? {})) if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`c.score 的 cues.${k} 要是影片秒數，現在是 ${v}`);
     if (this.song) throw new Error('已經用 music() 放了配樂：music() 和 score() 選一個');
     this.scoreReq = { style, ...o };
