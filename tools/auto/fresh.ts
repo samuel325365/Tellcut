@@ -1,13 +1,23 @@
 // A bounded visual brief for new edits. Only the numbered, downscaled sheet goes to the planner.
 // The planner chooses pictures, copy and framing. It never supplies executable code or filenames.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
-import { parseProject, type Project } from '@tellcut/engine';
-import { atomic, ffmpeg, inFile, oneImage, photoSheet, sourceHash, TELLCUT_ROOT } from '@tellcut/media-node';
+import { parseProject, resolveTimes, type Project } from '@tellcut/engine';
+import { protectEnding } from './ending.ts';
+import { sequenceSheet, spans } from './sequence.ts';
+import { speechContext, reserveSpeech } from './context-speech.ts';
+import { storyHook,availableWindow } from './hook.ts';
+import { indexMedia, type Evidence } from './evidence.ts';
+import { directorRequest, direct } from './playbook.ts';
+import { mixAmbience, shortlist } from './screen.ts';
+import {applyCues,type Cues} from './soundtrack.ts';
+import {addVoices,readSpeech,type Quote} from './location-audio.ts';
+import type { variation } from './history.ts';
+import { captionProfile, isCaption, BURN_H, BURN_W, atomic, makeScratchDir, ffmpeg, inFile, oneImage, photoSheet, sourceHash, TELLCUT_ROOT } from '@tellcut/media-node';
 import { Cut, editedSinceCut } from '../cut/cut.ts';
-import { arrange, type StoryCut } from './fresh-cut.ts';
+import { arrange, fitShots, type StoryCut } from './fresh-cut.ts';
 
 export const FRESH_STYLES = ['editorial', 'diary', 'film'] as const;
 type Style = typeof FRESH_STYLES[number];
@@ -17,8 +27,8 @@ const looks = {
   film: { beats: [4, 6, 4, 6], music: 'flour-waltz', label: '觀景窗與場記，讓動作與細節推進故事' },
 } as const;
 
-type Candidate = { id: string; image: boolean; start: number; span: number };
-type Options = { dir: string; duration: number; style?: string; brief?: string; signal?: AbortSignal };
+type Candidate = { limitY?:number; id: string; image: boolean; start: number; span: number };
+type Options = { dir: string; duration: number; style?: string; brief?: string; mediaContext?:boolean; signal?: AbortSignal };
 const round = (t: number) => Math.round(t * 1e6) / 1e6;
 const sum = (a: readonly number[]) => a.reduce((x, y) => x + y, 0);
 
@@ -39,39 +49,83 @@ export function candidates(p: Project, limit: number): Candidate[] {
   })));
 }
 
-async function makeSheet(p: Project, cells: Candidate[], dir: string, signal?: AbortSignal) {
+// Use the existing sampling pass to detect recurring bottom captions. A
+// single high-contrast horizon or sign shouldn't zoom the whole source.
+export function captionLimits(samples: {id:string; y?:number}[]) {
+  const limits:Record<string,number>=Object.create(null);
+  for(const id of new Set(samples.map(v=>v.id))){
+    const rows=samples.filter(v=>v.id===id);
+    const ys=rows.flatMap(v=>v.y===undefined?[]:[v.y]);
+    const band=ys.map(y=>ys.filter(z=>Math.abs(z-y)<.04)).sort((a,b)=>b.length-a.length)[0];
+    if(band && band.length>=Math.max(2,Math.ceil(rows.length*.15)))
+      limits[id]=Math.max(.68,Math.min(...band)-.072);
+  }
+  return limits;
+}
+
+async function makeSheet(p: Project, cells: Candidate[], dir: string, needed:number, duration:number, signal?: AbortSignal) {
   const paths = cells.map(s => resolve(dir, p.sources[s.id].path));
   const key = createHash('sha256').update(JSON.stringify(cells.map((s, i) =>
-    [s, paths[i], sourceHash('auto-sheet-2', dir, paths[i])]))).digest('hex').slice(0, 20);
+    [s, paths[i], sourceHash(`auto-sheet-4|${needed}|${duration}`, dir, paths[i])]))).digest('hex').slice(0, 20);
   const cache = join(dir, 'cache', 'auto');
   mkdirSync(cache, { recursive: true });
-  const sheet = join(cache, key + '.jpg');
   const shared = join(TELLCUT_ROOT, '.cache', 'auto-sheets');
-  const reusable = join(shared, key + '.jpg');
-  const hit = existsSync(sheet) || existsSync(reusable);
-  await atomic(sheet, async tmp => {
-    if (existsSync(reusable)) { copyFileSync(reusable, tmp); return; }
-    const thumbs = cells.map((s, i) => ({ img: join(cache, key + '-' + i + '.jpg'), label: (i + 1) + (s.image ? ' P' : ' V') }));
-    let next = 0;
-    const worker = async () => {
-      while (next < cells.length) {
+  mkdirSync(shared, { recursive: true });
+  const manifest = join(shared,key+'.json');
+  const pathFor = (ids:number[]) => key+'-'+createHash('sha256').update(JSON.stringify(ids)).digest('hex').slice(0,12)+'.jpg';
+  let ids:number[]=[], limits:Record<string,number>={};
+  try {
+    const {ids:saved,limits:cached}=JSON.parse(readFileSync(manifest,'utf8'));
+    if(cached && typeof cached==='object') limits=cached;
+    if(Array.isArray(saved)&&saved.length>=needed&&saved.every((v,i)=>Number.isInteger(v)&&v>=0&&v<cells.length&&(!i||v>saved[i-1]))) ids=saved;
+  } catch { /* cold cache */ }
+  const hit=!!ids.length && existsSync(join(shared,pathFor(ids)));
+  if (!hit) {
+    const scratch=makeScratchDir('shortlist-');
+    const samples:Buffer[]=[], rows:{id:string;y?:number}[]=[];
+    const files=cells.map((_,i)=>join(scratch,i+'.jpg'));
+    let next=0;
+    const worker=async()=>{
+      while(next<cells.length){
         signal?.throwIfAborted();
-        const i = next++, s = cells[i];
-        await atomic(thumbs[i].img, async file => {
-          const seek = s.image ? [] : ['-ss', String(round(s.start + s.span / 2))];
-          await ffmpeg([...seek, '-threads', '2', ...inFile(paths[i]), '-an', '-vf',
-            'scale=176:186:force_original_aspect_ratio=decrease', ...oneImage(file)], { signal });
-          if (!existsSync(file) || !statSync(file).size) throw Error('無法擷取縮圖 ' + (i + 1) + '，請檢查 ' + s.id);
-        });
+        const i=next++, s=cells[i];
+        const seek=s.image?[]:['-ss',String(round(s.start+s.span/2))];
+        const band=join(scratch,i+'.gray');
+        const wide=!s.image && p.sources[s.id].width>p.sources[s.id].height;
+        const profile=wide?['-map','0:v:0','-vf','scale='+BURN_W+':'+BURN_H+':flags=area,format=gray',
+          '-frames:v','1','-threads','1','-f','rawvideo',band]:[];
+        const {stdout}=await ffmpeg([...seek,'-threads','2',...inFile(paths[i]),'-an','-map','0:v:0','-vf',
+          'scale=176:186:force_original_aspect_ratio=decrease',...oneImage(files[i]),...profile,
+          '-map','0:v:0','-vf',(s.image?'':'fps=10:round=up,')+'scale=32:32:flags=area,format=gray',
+          '-frames:v',s.image?'1':'3','-threads','1','-f','rawvideo','pipe:1'],{signal,stdout:true});
+        if(!existsSync(files[i])||!statSync(files[i]).size) throw Error('無法擷取縮圖 '+(i+1)+'，請檢查 '+s.id);
+        samples[i]=stdout;
+        if(wide && existsSync(band)){
+          const bytes=readFileSync(band);
+          if(bytes.length===BURN_W*BURN_H){
+            const line=captionProfile(bytes);
+            rows.push({id:s.id,y:isCaption(line)?line.at:undefined});
+          }
+        }
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
-    signal?.throwIfAborted();
-    await photoSheet(tmp, thumbs, signal, { cols: Math.min(8, Math.ceil(Math.sqrt(cells.length * 1.2))), cellW: 176, cellH: 186 });
-  });
-  mkdirSync(shared, { recursive: true });
-  await atomic(reusable, async tmp => copyFileSync(sheet, tmp));
-  return { sheet, key, hit };
+    try {
+      const results=await Promise.allSettled([worker(),worker(),worker()]);
+      for(const r of results) if(r.status==='rejected') throw r.reason;
+      signal?.throwIfAborted();
+      ids=shortlist(cells,samples,needed,duration);
+      limits=captionLimits(rows);
+      const thumbs=ids.map((i,j)=>({img:files[i],label:(j+1)+(cells[i].image?' P':' V')}));
+      await atomic(join(shared,pathFor(ids)),tmp=>photoSheet(tmp,thumbs,signal,{cols:Math.min(8,Math.ceil(Math.sqrt(ids.length*1.2))),cellW:176,cellH:186}));
+      await atomic(manifest,async tmp=>writeFileSync(tmp,JSON.stringify({ids,limits})));
+    } finally { rmSync(scratch,{recursive:true,force:true}); }
+  }
+  const sheet=join(cache,pathFor(ids));
+  await atomic(sheet,async tmp=>copyFileSync(join(shared,pathFor(ids)),tmp));
+  return {sheet,key,hit,chosen:ids.map(i=>{
+    const v=cells[i],limitY=limits[v.id];
+    return Number.isFinite(limitY)&&limitY>=.68&&limitY<1?{...v,limitY}:v;
+  })};
 }
 
 function format(count: number, per: number, max: number) {
@@ -84,18 +138,29 @@ function format(count: number, per: number, max: number) {
   });
 }
 
-export async function prepareFresh({ dir, duration, style = 'editorial', brief, signal }: Options) {
+export async function prepareFresh({ dir, duration, style = 'editorial', brief, signal, mediaContext }: Options) {
   signal?.throwIfAborted();
   const project = parseProject(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')));
   const look = z.enum(FRESH_STYLES).parse(style);
   if (!Number.isFinite(duration) || duration < 3) throw Error('初剪至少需要 3 秒');
   const chapters = Math.min(12, Math.max(1, Math.round(duration / 12)));
   const full = looks[look].beats.length;
-  const cells = candidates(project, Math.min(64, Math.max(12, Math.ceil(chapters * full * 1.6))));
+  let cells = candidates(project, Math.min(64, Math.max(12, Math.ceil(chapters * full * 1.6))));
   const per = Math.min(full, Math.max(1, Math.round(duration / chapters / 2.4)), Math.floor(cells.length / chapters));
   if (!per || duration / (per * chapters) > 7 || cells.reduce((n, s) => n + (s.image ? 6 : s.span * 1.8), 0) < duration)
     throw Error('鏡頭不足以無重複剪出 ' + duration + ' 秒，請增加來源或縮短影片');
-  const { sheet, key, hit } = await makeSheet(project, cells, dir, signal);
+  const { sheet, key, hit, chosen } = await makeSheet(project, cells, dir, chapters*per, duration, signal);
+  const avoided=cells.length-chosen.length;
+  cells=chosen;
+  // Very short or sparse edits retain the small, fixed form.
+  if(duration>=15 && cells.length>=6){
+    const evidence=await indexMedia(project,dir,cells,key,signal);
+    const lines=mediaContext?await speechContext(project,dir,cells,signal):undefined;
+    const sequence=await sequenceSheet(project,dir,spans(cells,evidence),'select',signal);
+    const job={dir,duration,style:look,cells,avoided,per,chapters,key,sheet,images:[sequence],hit,evidence,lines};
+    const request=directorRequest(job,brief??'',looks[look].label);
+    return {...job,...request};
+  }
   const { $schema, ...schema } = z.toJSONSchema(format(chapters, per, cells.length));
   const photos = cells.filter(c => c.image).length;
   const prompt = [
@@ -109,7 +174,7 @@ export async function prepareFresh({ dir, duration, style = 'editorial', brief, 
     '字數含標點，不換行。禁挑戰、虛構動作、對話、現場聲音和無法從畫面確認的事實。top 決定疊字放上方或下方，避開人臉。',
     'focus 只列主體偏心且需調整取景的畫面。x、y 為主體中心距左、上邊的整數百分比，預設 50、50。無需調整時填 []。',
   ].filter(Boolean).join('\n');
-  return { dir, duration, style: look, cells, per, chapters, key, prompt, schema, images: [sheet], hit };
+  return { dir, duration, style: look, cells, avoided, per, chapters, key, prompt, schema, images: [sheet], sheet,hit, lines:undefined,evidence:undefined };
 }
 
 type Prepared = Awaited<ReturnType<typeof prepareFresh>>;
@@ -149,7 +214,7 @@ export function compileStory(job: Selection, value: unknown): StoryCut {
       const speed = s.image ? 1 : Math.min(1, Math.floor((s.span - .04) / len * 1e6) / 1e6);
       if (speed < .15) throw Error('編號 ' + id + ' 太短，改選較長的影片或相片');
       const from = s.image ? 0 : round(s.start + (s.span - len * speed) / 2);
-      return { id: s.id, number: id, start, from, len, speed, overlap, image: s.image,
+      return { id: s.id, limitY:s.limitY, number: id, start, from, len, speed, overlap, image: s.image,
         x: (f?.x ?? 50) / 100, y: (f?.y ?? 50) / 100 };
     });
     out.sections.push({ at, len: round((i + 1) * part) - at, top: chapter.top,
@@ -158,19 +223,64 @@ export function compileStory(job: Selection, value: unknown): StoryCut {
   return out;
 }
 
-export async function writeFresh(job: Selection & { dir: string }, value: unknown, personalScore?: string) {
-  const plan = compileStory(job, value);
+export async function writeFresh(job: Selection & { dir: string; evidence?:Evidence[];lines?:string[] }, value: unknown, personalScore?: string, sound?:ReturnType<typeof variation>, signal?:AbortSignal, recording?:StoryCut['recording'], cues?:Cues, library?:string) {
+  const plan = job.evidence ? direct({...job,evidence:job.evidence},value,looks[job.style].music) : compileStory(job, value);
+  if (sound) Object.assign(plan,sound);
   if (personalScore) plan.music = personalScore;
+  if(recording){plan.recording=recording;plan.music=recording.name;plan.musicGain=recording.gain;}
+  const project=parseProject(JSON.parse(readFileSync(join(job.dir,'project.json'),'utf8')));
+  if(plan.direction){
+    const ending=await protectEnding(plan,job.cells,project,job.dir,signal);
+    writeFileSync(join(job.dir,'auto','ending.json'),JSON.stringify({adjusted:!!ending,ending},null,2)+'\n');
+  }
+  if(cues)await applyCues(plan,project,job.dir,cues,signal);
+  else {
+    const ranked=(value as {continuity?:{quotes?:Quote[]}}).continuity?.quotes;
+    const speech=recording&&job.lines&&ranked?await readSpeech(plan,project,job.dir,job.cells,signal):undefined;
+    if(speech&&ranked)await addVoices(plan,project,job.dir,job.cells,speech,ranked,signal);
+    await mixAmbience(plan,project,job.dir,signal,job.lines,speech);
+  }
   const { dir, style } = job;
+  if(library){
+    const {dress,callback}=await import('./blocks.ts');
+    const reserve=(value as {reserve?:number}).reserve;
+    const cell=reserve&&plan.direction?job.cells[reserve-1]:undefined;
+    const held=cell&&availableWindow(plan,cell)?await reserveSpeech(project,dir,cell,signal??new AbortController().signal)
+      .catch(()=>{signal?.throwIfAborted();return '';}):'';
+    const rewrite=(cell&&storyHook(plan,value,held,cell.start,Object.keys(project.sources).length===1))??callback(plan,value);
+    if(rewrite)writeFileSync(join(dir,'auto','cta.json'),JSON.stringify(rewrite,null,2)+'\n');
+    await dress(dir,plan,library);
+  }
   mkdirSync(join(dir, 'fx'), { recursive: true });
   copyFileSync(new URL('./fresh-overlay.js', import.meta.url), join(dir, 'fx', 'autoStory.js'));
   copyFileSync(new URL('./fresh-cut.ts', import.meta.url), join(dir, 'cut.ts'));
   writeFileSync(join(dir, 'fresh-plan.json'), JSON.stringify(plan, null, 2) + '\n');
   writeFileSync(join(dir, 'storyboard.md'), ['# ' + plan.title, '', plan.duration + ' 秒｜' + looks[style].label,
     '配樂 ' + plan.music + '，' + plan.bpm.toFixed(1) + ' BPM。各章附選鏡縮圖編號。', '',
+    ...(plan.direction?[plan.direction.premise,'']:[]),
     ...plan.sections.map(s => '- ' + s.at.toFixed(2) + 's　' + s.text + '　(' + s.shots.map(v => v.number).join(', ') + ')'),
-    '', plan.cta, ''].join('\n'));
-  return { title: plan.title, shots: job.per * job.chapters, style };
+    '', plan.cta, ...(plan.direction?['',...plan.sections.map(s=>s.purpose+' · '+s.evidence),plan.direction.review]:[]), ''].join('\n'));
+  return { title:plan.title, shots:plan.sections.reduce((n,s)=>n+s.shots.length,0), style, playbook:plan.direction?.version,
+    storyScore:plan.direction?(value as {storyScore?:unknown}).storyScore:undefined };
+}
+
+// Restrict the correction to the flagged clips and those under a genuinely
+// obstructed heading. The user can still re-run the same cut from its data.
+export function fixFraming(p:Project,edgeIds:string[],conflicts:number[]) {
+  const times=resolveTimes(p),problem=new Set(edgeIds);
+  const main=p.tracks.find(t=>t.kind==='video'&&t.id==='v1');
+  if(!main||main.kind!=='video')return [];
+  for(const track of p.tracks)if(track.kind==='overlay')for(const item of track.items) {
+    if(item.type!=='fx.autoStory'&&!item.type.startsWith('fx.b2'))continue;
+    const range=times.get(item.id)!;
+    if(!conflicts.includes(+range.start.toFixed(2)))continue;
+    for(const v of main.items){
+      const t=times.get(v.id)!;
+      if(t.end>range.start && t.start<range.end)problem.add(v.id);
+    }
+  }
+  const indices=main.items.flatMap((v,i)=>problem.has(v.id)?[i]:[]);
+  return fitShots(p,indices)?indices:[];
 }
 
 export async function applyFresh(dir: string): Promise<void> {
