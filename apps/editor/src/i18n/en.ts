@@ -657,6 +657,7 @@ export const en: Record<Key, string> = {
   'gallery.titleUse': 'On a title: template {id}; a whole film: c.titleTemplate(\'{id}\'); what a title sets itself wins over its template.',
   'gallery.captionSets': 'What this template sets',
   'gallery.captionUse': 'On a caption: template {id}; a whole film: c.captionTemplate(\'{id}\'); what a caption sets itself wins over its template.',
+  'gallery.recordings': 'My audio files',
   'gallery.tab.sfx': 'Sound effects',
   'gallery.tab.styles': 'Music styles',
   'gallery.tab.recipes': 'Recipes',

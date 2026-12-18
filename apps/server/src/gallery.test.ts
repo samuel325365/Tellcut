@@ -7,6 +7,29 @@ import { combos } from '@tellcut/plugin-common';
 import { makeProjects, startApp } from './test-utils.ts';
 import { galleryIndex } from './gallery.ts';
 
+test('personal WAVs can be auditioned by opaque id in each audio tab', async () => {
+  const projectsDir = makeProjects(), { app, base } = await startApp({ projectsDir });
+  try {
+    for (const folder of ['soundtracks', 'sound-effects']) {
+      const dir = join(projectsDir, '_library', folder, 'film');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'Soft touch.wav'), 'RIFFexample');
+      writeFileSync(join(dir, 'ignore.json'), '{}');
+    }
+    const { recordings } = await (await fetch(base + '/api/gallery')).json();
+    expect(recordings).toHaveLength(2);
+    expect(recordings.map((x: {tab:string}) => x.tab).sort()).toEqual(['sfx', 'styles']);
+    for (const item of recordings) {
+      expect(item.name).toBe('Soft touch.wav');
+      expect(item.url).toMatch(/^\/api\/gallery\/recording\/[0-9a-f]{64}\.wav$/);
+      const res = await fetch(base + item.url);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe('RIFFexample');
+    }
+    expect((await fetch(base + '/api/gallery/recording/ignore.json')).status).toBe(404);
+  } finally { await app.close(); }
+}, 30000);
+
 test('the gallery lists every block (core and common first), the sounds, the music styles and the recipes', async () => {
   const projectsDir = makeProjects(), { app, base } = await startApp({ projectsDir });
   try {

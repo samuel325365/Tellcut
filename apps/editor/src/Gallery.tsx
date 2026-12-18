@@ -509,6 +509,7 @@ export function Gallery({ load, library, project, navigate = (u) => location.ass
   // the Captions and Titles tabs show only their templates: the blocks under them (common.caption / common.heading, and the old
   // core.caption / core.title kept for older projects) would be a second, look-alike card for the same thing (2026-11-05)
   const list = filterGallery(g, tab, q), found = galleryFinder(g, q);
+  const recordings = (g.recordings ?? []).filter(x => x.tab === tab && matches(q, undefined, x.style, x.name));
   // My blocks and the project's own are searched by the shared blocks' finder (their names, docs, looks, params; those found only
   // by a param last), so one query finds the same way in every section
   const mineBlocks = foundIn(lib?.blocks ?? [], found, libraryBlock), mineStyles = (lib?.styles ?? []).filter((x) => matches(q, undefined, ...idFields(x.id, x.slug), x.name, x.desc));
@@ -614,6 +615,19 @@ export function Gallery({ load, library, project, navigate = (u) => location.ass
           <div class="g-tabs" role="tablist">{TABS.map((k) => <button role="tab" aria-selected={tab === k} class={tab === k ? 'on' : ''} data-tab={k} onClick={() => setTab(k)}>{t(`gallery.tab.${k}` as Key)}</button>)}</div>
           <input class="g-search" type="search" placeholder={t('gallery.search')} value={q} onInput={(e) => { setQ((e.target as HTMLInputElement).value); setHover(null); }} />
         </div>
+        {recordings.length > 0 && <section class="g-section" data-personal-audio>
+          <details open={!!q}>
+            <summary style={{ cursor: 'pointer', padding: '10px 0' }}>{t('gallery.recordings')} · {recordings.length}</summary>
+            <ul class="g-grid g-grid-wide">{recordings.map(x => <li key={x.url} style={{ minWidth: 0, padding: '8px' }}>
+              <a href={x.url} download={x.name} style={{ color: 'inherit', overflowWrap: 'anywhere' }}>{x.name.slice(0, -4)} ↓</a> <small class="dim">{x.style}</small>
+              <audio controls preload="none" onLoadedMetadata={e => { e.currentTarget.volume = .35; }} src={x.url} aria-label={x.name} style={{ width: '100%', height: '34px', marginTop: '6px' }}
+                onPlay={e => {
+                  const el = e.currentTarget;
+                  el.closest('section')?.querySelectorAll('audio').forEach(other => { if (other !== el) other.pause(); });
+                }} />
+            </li>)}</ul>
+          </details>
+        </section>}
         {showOwn && <section class="g-section" data-own-section>
           {cat === ALL && <h4>{t('gallery.ownHead', { name: to?.name ?? '' })}</h4>}
           {ownErr ? <p class="err g-empty">{t('gallery.ownFail', { err: ownErr })}</p> : <ul class="g-grid">{ownList.map(ownCard)}</ul>}
@@ -659,7 +673,7 @@ export function Gallery({ load, library, project, navigate = (u) => location.ass
             </>, 'g-row'))
             : (list as GalleryRecipe[]).map((r) => card(r.id, shown(`recipe:${r.id}`, r).doc, <span class="g-card-body card-lines"><strong data-card-name {...tip(shown(`recipe:${r.id}`, r).label)}>{shown(`recipe:${r.id}`, r).label}</strong><Handle id={`recipe:${r.id}`} /><CopyName name={r.id} /><span class="g-sub">{shown(`recipe:${r.id}`, r).doc}</span></span>, 'g-row'))}</ul></>
         )}
-        {names.length === 0 && !(showMine && cat === MINE_CATEGORY) && <p class="dim g-empty">{t('gallery.empty')}</p>}
+        {names.length === 0 && recordings.length === 0 && !(showMine && cat === MINE_CATEGORY) && <p class="dim g-empty">{t('gallery.empty')}</p>}
       </main>
       <aside class="g-side">{detail()}</aside>
     </div>

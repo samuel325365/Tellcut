@@ -335,7 +335,8 @@ export interface GalleryCombo { id: string; handle?: string; label: string; doc:
   layers?: ComboPlacement[]; plugins?: string[] }
 /** a clip effect's card (CLIP_FX, the ones with a preview): its key and the golden picture of its sample clip-<…> */
 export interface GalleryClip { key: string; thumb: string }
-export interface GalleryIndex { blocks: GalleryBlock[]; sfx: GallerySfx[]; styles: GalleryStyle[]; recipes: GalleryRecipe[]; captions?: GalleryCaption[]; titles?: GalleryCaption[]; combos?: GalleryCombo[];
+export type GalleryRecording = { tab: 'sfx' | 'styles'; name: string; style: string; url: string };
+export interface GalleryIndex { recordings?: GalleryRecording[]; blocks: GalleryBlock[]; sfx: GallerySfx[]; styles: GalleryStyle[]; recipes: GalleryRecipe[]; captions?: GalleryCaption[]; titles?: GalleryCaption[]; combos?: GalleryCombo[];
   clips?: GalleryClip[] }
 
 // ---------------------------------------------------------------- the user's own library (spec 2026-10-29-my-library)

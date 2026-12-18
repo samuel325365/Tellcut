@@ -657,6 +657,7 @@ export const ja: Record<Key, string> = {
   'gallery.titleUse': 'タイトルでは template に {id}、作品全体は c.titleTemplate(\'{id}\')。タイトル自身の設定がテンプレートより優先される。',
   'gallery.captionSets': 'このテンプレートの設定',
   'gallery.captionUse': '字幕では template に {id}、作品全体は c.captionTemplate(\'{id}\')。字幕自身の設定がテンプレートより優先される。',
+  'gallery.recordings': '自分の音声ファイル',
   'gallery.tab.sfx': '効果音',
   'gallery.tab.styles': 'BGM スタイル',
   'gallery.tab.recipes': 'レシピ',

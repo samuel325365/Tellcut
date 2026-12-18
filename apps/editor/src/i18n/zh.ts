@@ -656,6 +656,7 @@ export const zh = {
   'gallery.titleUse': '用在標題：template 填 {id}；整支片：c.titleTemplate(\'{id}\')；標題自己改的參數會蓋過範本。',
   'gallery.captionSets': '這個範本設定的參數',
   'gallery.captionUse': '用在字幕：template 填 {id}；整支片：c.captionTemplate(\'{id}\')；字幕自己改的參數會蓋過範本。',
+  'gallery.recordings': '個人音訊檔案',
   'gallery.tab.sfx': '音效',
   'gallery.tab.styles': '配樂風格',
   'gallery.tab.recipes': '配方',

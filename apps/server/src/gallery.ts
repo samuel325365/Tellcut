@@ -2,7 +2,7 @@
 // places `npm run tellcut -- catalog` reads, so the gallery never needs updating by hand. Score previews are generated on request and cached.
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, resolve, sep } from 'node:path';
 import { BLOCK_PREVIEW_LEN, createRegistry, expandCombo, OLD_BLOCKS, OLD_TEXT, type ComboPlacement, type ItemType, type ParamDef, type Plugin } from '@tellcut/engine';
@@ -152,9 +152,41 @@ function dropOlder(dir: string, head: string, tail: string, keep: string) {
 
 const num = (v: string | null) => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
 
+// Serve only enumerated personal recordings. The request never supplies a filename.
+export function galleryRecordings(root: string) {
+  const files = new Map<string, { file: string; tab: 'styles' | 'sfx'; style: string; name: string }>();
+  for (const [folder, tab] of [['sound-effects', 'sfx'], ['soundtracks', 'styles']] as const) {
+    const dir = join(root, folder);
+    if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) continue;
+    for (const style of ['film', 'diary', 'dialogue', 'editorial']) {
+      const sub = join(dir, style);
+      if (!lstatSync(sub, { throwIfNoEntry: false })?.isDirectory()) continue;
+      for (const entry of readdirSync(sub, { withFileTypes: true })) {
+        if (!entry.isFile() || !/\.wav$/i.test(entry.name)) continue;
+        const name = entry.name, file = join(sub, name);
+        const id = createHash('sha256').update(JSON.stringify([tab, style, name])).digest('hex');
+        files.set(id, { file, tab, style, name });
+      }
+    }
+  }
+  return files;
+}
+
 export function galleryRoutes(r: Router, o: { plugins: Plugin[]; projectsDir: string; library?: string }) {
   const composing = new Map<string, Promise<void>>();
-  r.get('/api/gallery', async (_req, res) => sendJson(res, 200, await galleryIndex(o.plugins, o.library)));
+  const recordings = () => galleryRecordings(libraryRoot(o.projectsDir));
+  r.get('/api/gallery', async (_req, res) => {
+    const index = await galleryIndex(o.plugins, o.library);
+    const files = recordings();
+    if (files.size) index.recordings = Array.from(files, ([id, { tab, style, name }]) =>
+      ({ tab, style, name, url: '/api/gallery/recording/' + id + '.wav' }));
+    sendJson(res, 200, index);
+  });
+  r.get('/api/gallery/recording/:name', (req, res, { name }) => {
+    const item = recordings().get(name.replace(/\.wav$/, ''));
+    if (!item) throw new HttpError(404, 'Unknown recording');
+    sendFile(req, res, item.file);
+  });
   // where the engine's apiResolver asks for a photo source of the project _gallery, which is no project: registered before the
   // media routes (app.ts), so this answers for it instead of /api/projects/:id/media/image/:source
   const stands = standIds(o.plugins);
