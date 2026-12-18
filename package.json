@@ -34,6 +34,7 @@
     "server:restart": "tsx tools/server-restart.ts",
     "blocks:index": "tsx tools/blocks-index.ts",
     "tellcut": "tsx tools/tellcut.ts",
+    "blocks:install": "tsx tools/auto/install-blocks.ts",
     "tokens": "tsx tools/tokens.ts",
     "check": "tsx tools/check.ts",
     "golden": "tsx tools/golden.ts",

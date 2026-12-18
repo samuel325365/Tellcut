@@ -19,6 +19,8 @@ export default [{
     { key: 'text', type: 'string', label: '文字', default: '下一站' },
     { key: 'part', type: 'number', label: '章節', min: 1, max: 99, step: 1, default: 1 },
     { key: 'total', type: 'number', label: '章節總數', min: 1, max: 99, step: 1, default: 8 },
+    { key: 'directed', type: 'bool', label: '敘事剪輯', default: false },
+    { key: 'anchor', type: 'number', label: '文字中心高度（0 自動）', min: 0, max: 1600, step: 1, default: 0 },
     { key: 'top', type: 'bool', label: '放在上方', default: false },
   ],
   build({ root, W, H, params: p }) {
@@ -29,9 +31,29 @@ export default [{
     const text = p.text || '';
     const size = Math.min(line ? 75 : 96, Math.floor((diary ? 795 : 850) / Math.max(1, Array.from(text).length)));
     const label = end ? 'FULL STORY' : line ? num(p.part) + '  /  ' + num(p.total) : '01';
-    const title = el(stage, 'width:100%;left:0;top:' + (top ? 355 : 1330) + 'px;');
+    const title = el(stage, 'width:100%;left:0;top:' + (p.anchor || (top ? 355 : 1330)) + 'px;');
     let fill, light;
-    if (diary) {
+    if (p.directed) {
+      const accent=diary?'#ffce79':film?'#f8dc57':'#ff805d';
+      const ink=diary?'#2b2117':'#12191d';
+      const font=diary?'"Noto Serif TC",serif':'"Noto Sans TC",sans-serif';
+      const px=Math.min(line?65:90,Math.floor(745/Math.max(1,Array.from(text).length)));
+      const wrap=el(title,'left:48%;transform:translate(-50%,-50%);width:max-content;');
+      if(line) {
+        // Let the scene carry the story between the title and the open ending.
+        el(wrap,'width:1280px;left:50%;top:50%;height:420px;transform:translate(-50%,-50%);background:radial-gradient(ellipse,#08090a91,transparent 68%);');
+        el(wrap,'position:relative;font-family:'+font+';font-size:'+px+'px;color:white;text-shadow:0 2px 5px #000,0 3px 14px #000a;',text);
+        fill=el(wrap,'bottom:-16px;left:0;width:60px;height:6px;background:'+accent+';transform-origin:0 50%;');
+      } else if(diary) {
+        el(wrap,'inset:-23px -35px;transform:rotate(-1.2deg);background:#fff8e9;box-shadow:1px 7px 21px #2e190c4d;');
+        el(wrap,'position:relative;font-family:'+font+';font-size:'+px+'px;color:'+ink+';',text);
+        fill=el(wrap,'height:8px;bottom:-10px;left:0;width:100%;background:#c2542c;transform-origin:0 50%;');
+      } else {
+        el(wrap,'inset:-20px -30px;background:'+ink+'ed;');
+        el(wrap,'position:relative;font-size:'+px+'px;color:'+(end?accent:'white')+';',text);
+        fill=el(wrap,'height:9px;left:-30px;bottom:-20px;width:100%;background:'+accent+';transform-origin:0 50%;');
+      }
+    } else if (diary) {
       // Punched paper edge, a two-colour route trace and the current stop.
       const slip = el(title, 'left:48%;top:0;transform:translate(-50%,-50%) rotate(-2deg);position:relative;width:max-content;' +
         'padding:28px 41px 33px 52px;background:#fff8e7;color:#223e37;box-shadow:2px 9px 20px #281c3155;');
@@ -70,7 +92,8 @@ export default [{
     st.stage.style.opacity = String(clamp(local / .14) * clamp((dur - local) / .22));
     st.title.style.transform = p.look === 'film' ? 'translateY(' + ((1 - q) * 46) + 'px)' :
       'translateX(' + ((q - 1) * (p.look === 'diary' ? 134 : 82)) + 'px)';
-    if (st.fill) st.fill.style.transform = 'scaleX(' + ((p.part - 1 + (p.look === 'diary' ? q : t)) / p.total) + ')';
+    if (p.directed && st.fill) st.fill.style.transform='scaleX('+q+')';
+    else if (st.fill) st.fill.style.transform = 'scaleX(' + ((p.part - 1 + (p.look === 'diary' ? q : t)) / p.total) + ')';
     if (st.light) st.light.style.opacity = String(.55 + .45 * Math.cos(6.28 * local));
   },
 }];
