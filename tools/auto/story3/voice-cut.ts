@@ -3,11 +3,11 @@ import {readFileSync} from 'node:fs';
 import {addItem} from '@tellcut/engine';
 import type {Cut} from '../../cut/cut.ts';
 
-export type VoiceSpan={from:number;picture?:number;medium?:boolean;len:number;at:number;gain:number;wide:boolean;x:number};
+export type VoiceSpan={from:number;speed?:number;detail?:boolean;picture?:number;medium?:boolean;len:number;at:number;gain:number;wide:boolean;x:number};
 export type VoicePlan={
   style:string;source:string;headline:string;sub:string;cta:string;stamp:string;
   duration:number;speechEnd:number;recording?:{name:string;gain:number;duration:number};
-  spans:VoiceSpan[];accent?:string;
+  spans:VoiceSpan[];pictures?:VoiceSpan[];accent?:string;
   cards:{at:number;len:number;part:number;point:string;text:string;wide:boolean}[];
 };
 export default function cut(c:Cut){
@@ -22,13 +22,13 @@ export function arrangeVoice(c:Cut,p:VoicePlan){
   const main=c.p.tracks.find(t=>t.kind==='video'&&t.id==='v1');
   if(!main||main.kind!=='video')throw Error('缺少主影片軌');
   if(!talk&&p.spans.some(s=>s.wide))c.p.tracks.splice(c.p.tracks.indexOf(main),0,{id:'bgv',kind:'video',name:'原片柔焦',items:[]});
-  const pictures=p.spans;
+  const pictures=p.pictures??p.spans;
   for(const [i,s] of pictures.entries()){
     const wide=talk||s.wide;
     const h=s.medium?Math.max(.43,w/ratio):w/ratio;
     const last=i===pictures.length-1;
-    const crop=s.picture!==undefined?{x:.5,y:.47,zoom:1.32}:wide?{x:s.medium?s.x:.5,y:.5,zoom:1}:c.view(p.source,{at:[s.x,.5],zoom:1.01,burned:false});
-    const id=c.at(s.at).clip(p.source,{from:s.picture??s.from,len:s.len,sound:false,crop,
+    const crop=s.detail?{x:.46,y:0,zoom:2}:s.picture!==undefined?{x:.5,y:.47,zoom:1.32}:wide?{x:s.medium?s.x:.5,y:.5,zoom:1}:c.view(p.source,{at:[s.x,.5],zoom:1.01,burned:false});
+    const id=c.at(s.at).clip(p.source,{from:s.picture??s.from,len:s.len,speed:s.speed,sound:false,crop,
       frame:wide?[(1-w)/2,.47-h/2,w,h]:[0,0,1,1]});
     const v=main.items.find(x=>x.id===id)!;
     if(last){
@@ -38,7 +38,7 @@ export function arrangeVoice(c:Cut,p:VoicePlan){
     if(wide&&!talk){
       const fill={x:.5,y:.5,zoom:1};
       addItem(c.p,{track:'bgv',item:{parent:id,start:0,end:last?p.duration-s.at:s.len,source:p.source,in:s.picture??s.from,
-        speed:1,frame:[0,0,1,1],crop:{from:fill,to:fill},opacity:film?.28:.39,
+        speed:s.speed??1,frame:[0,0,1,1],crop:{from:fill,to:fill},opacity:film?.28:.39,
         ...(last?{freezeAt:v.freezeAt}:{}),defocus:{from:0,to:0,px:48,px0:48}}});
     }
   }

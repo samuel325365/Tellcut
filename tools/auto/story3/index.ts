@@ -13,6 +13,7 @@ import {round,type Line} from './analysis.ts';
 import {pitches,remaining,type Job} from './director.ts';
 import {scriptSchema,scriptRequest,validateScript,type Script} from './script.ts';
 import {protectQuestion,refineAudio,safeFrames,polishWords,wordEdges,withWordEdges,type Anchor} from './polish.ts';
+import {applyReview,reactionRequest,reviewSet} from './reaction.ts';
 import {pickAccent} from './accent.ts';
 import {arrangeVoice,type VoicePlan} from './voice-cut.ts';
 
@@ -129,11 +130,28 @@ export async function assembleStory(o:Options,job:Job){
   }
   json(join(auto,'story-script.json'),{key,script,covers,edits,anchors});
   const body=await timeline(job,source,timed,script,covers,anchors);
+  let review:ReturnType<typeof applyReview>|undefined;
+  if(body.spans.some(s=>s.picture!==undefined)){
+    const set=reviewSet(body,story,timed,job.project.sources[source].duration,script.listenFrom);
+    const past=reuse&&join(reuse,'reaction-plan.json');
+    if(!reuse||o.reactionReview){
+      const request=await reactionRequest(job,source,set),prior=[...messages];
+      const check=await edit({request,limits:remaining(limits,prior),signal,stage:'review',
+        event:(phase,info)=>event(phase,phase==='meter'?totals(messages):info),
+        save:r=>save([...prior,...r]),apply:async raw=>applyReview(body,set,raw)});
+      review=check.summary;
+    }else if(past&&existsSync(past)){
+      const cached=read(past);
+      if(cached.signature!==set.signature)throw new LocalFailure('剪點或候選畫面已改變，請用 --reaction-review 重新評估');
+      review=applyReview(body,set,{rows:cached.rows});
+    }
+    if(review)json(join(auto,'reaction-plan.json'),review);
+  }
   const files=o.soundtrack?[o.soundtrack]:o.personal?recordings(libraryRoot(PROJECTS_DIR),style,recentBeds(PROJECTS_DIR,style)):[];
   const recording=await prepareRecording(dir,files,body.duration,true,!!o.soundtrack,signal);
   if(recording)json(join(auto,'soundtrack.json'),recording);
   const accent=o.personal?await pickAccent(libraryRoot(PROJECTS_DIR),dir,style,key,body.duration-body.speechEnd-.15,signal):undefined;
-  const plan:VoicePlan={...body,recording,accent};
+  const plan:VoicePlan={...body,recording,accent,pictures:review?.pictures};
   if(version()!==before)throw new LocalFailure('專案在分析期間已變動，保留現況');
   mkdirSync(join(dir,'fx'),{recursive:true});
   copyFileSync(join(folder,'voice.js'),join(dir,'fx','voice.js'));
