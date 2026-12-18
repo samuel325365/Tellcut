@@ -138,7 +138,7 @@ function chatPrices(t: Totals): string[] {
 
 /** Keep model names and project labels out of the totals keys. Group on each turn's recorded engine,
  *  never on the engine currently selected in the UI. */
-export function chatReport(projectsDir: string, target: string): string {
+function collect(projectsDir: string, target: string, receive?: (project:string, stage:string, message:Message) => void) {
   const all = target === '--all', skipped: string[] = [];
   const auto = '自動剪輯（auto）';
   const files = [['.history/chat/chat.json', '聊天'], ['auto/usage.json', auto]];
@@ -158,6 +158,8 @@ export function chatReport(projectsDir: string, target: string): string {
         if (seen.has(key)) return;
         seen.add(key);
       }
+      const stage = source !== auto ? 'chat' : m.stage === 'plan' || m.stage === 'repair' || m.stage === 'fix' ? m.stage : 'auto';
+      receive?.(project, stage, m);
       messages.push(m);
       add(bySource, source, m);
       const engine = engineOf(m), label = engine === 'codex' ? 'Codex' : engine === 'claude' ? 'Claude Code' : engine;
@@ -183,6 +185,27 @@ export function chatReport(projectsDir: string, target: string): string {
     }
   }
   if (all || target === 'home') for (const thread of homeThreads(projectsDir, skipped)) include('首頁', thread);
+  return { skipped, messages, bySource, byModel, byProject, auto };
+}
+
+/** Only aggregate counters cross the API. Older receipts have no reliable phase. */
+export function costDashboard(projectsDir: string) {
+  const rows = new Map<string,{month:string; project:string; stage:string; tokens:number; usd:number; estimated:number; calls:number; missing:number}>();
+  const {skipped} = collect(projectsDir,'--all',(project,stage,message)=>{
+    const date = new Date(typeof message.time === 'number' ? message.time : NaN);
+    const month = Number.isFinite(date.getTime()) ? date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0') : '?';
+    const key = JSON.stringify([month,project,stage]);
+    let row = rows.get(key);
+    if (!row) rows.set(key, row={month,project,stage,tokens:0,usd:0,estimated:0,calls:0,missing:0});
+    const t=sumChat({messages:[message]});
+    row.tokens+=tokens(t); row.usd+=t.cost??0; row.estimated+=t.estimated??0;
+    row.calls++; row.missing+=1-(t.priced??0);
+  });
+  return { rows:[...rows.values()].sort((a,b)=>b.month.localeCompare(a.month)||b.usd-a.usd), skipped:skipped.length };
+}
+
+export function chatReport(projectsDir: string, target: string): string {
+  const { skipped, messages, bySource, byModel, byProject, auto }=collect(projectsDir,target);
   const rows = (heading: string, group: Map<string, Message[]>) => group.size ? ['', heading, ...[...group].map(([label, records]) => {
     const t = sumChat({ messages: records });
     return `${label}  ${t.measured}/${t.replies} 則有用量  ${tokens(t).toLocaleString('en-US')} tokens  ${chatPrice(t)}`;

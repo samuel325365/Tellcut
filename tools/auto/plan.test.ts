@@ -26,6 +26,23 @@ function fixture() {
   return { options, saved, phases, invoke, apply };
 }
 
+test('invalid reviews use one metered repair within the retry limit',async()=>{
+  for(const retries of [0,1]){
+    const {options,saved,invoke}=fixture();
+    invoke.mockResolvedValueOnce(response).mockResolvedValueOnce({...response,text:'{}'})
+      .mockResolvedValueOnce({...response,text:'{"title":"完成複查"}'});
+    const result=await edit({...options,limits:{...limits,retries},review:async()=>({
+      ...request,finish(raw:unknown){
+        if(!(raw as {title?:string}).title)throw Error('missing title');
+        return raw;
+      }
+    })});
+    expect(result.spent.calls).toBe(2+retries);
+    expect(result.plan).toEqual({title:retries?'完成複查':'海邊'});
+    expect(saved.at(-1)?.at(-1)?.stage).toBe(retries?'repair':'review');
+  }
+});
+
 test('preflight rejects low token or dollar budgets and unpriced models before invoking the CLI', async () => {
   const { options, saved, invoke } = fixture();
   const reserve = preflight(limits, [], request, limits.model);
