@@ -969,6 +969,13 @@ body.lib-dragging iframe { pointer-events: none; }
 .auto-result a { color: var(--s-accent-text); font-weight: 600; }
 .auto-result summary { cursor: pointer; }
 .auto-edit [role="alert"] { color: var(--s-danger); }
+.auto-cost { font-size:13px; font-variant-numeric:tabular-nums; }
+.auto-cost summary { cursor:pointer; color:var(--s-text); padding:6px 0; }
+.auto-cost .auto-row { margin:6px 0 10px; }
+.cost-lines { max-height:170px; overflow:auto; margin-block:8px; }
+.cost-lines > div { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-bottom:1px solid var(--s-line); }
+.cost-lines span:first-child { overflow-wrap:anywhere; }
+.cost-lines span:last-child { white-space:nowrap; }
 .auto-edit footer { flex-wrap: wrap; }
 .lib-toast { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 12px;
   background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); font-size: 13px; }

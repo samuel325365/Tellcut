@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { makeProjects, startApp } from './test-utils.ts';
 import type { AutoRunner } from './auto.ts';
@@ -27,6 +29,64 @@ beforeAll(async () => {
   url = server.base + '/api/projects/demo/auto';
 });
 afterAll(() => server.app.close());
+
+test('layout has no model arguments and reading a dashboard does not launch a job',async()=>{
+  const before=calls;
+  const ledger=await (await fetch(server.base+'/api/auto/usage')).json();
+  expect(ledger).toMatchObject({rows:[],skipped:0});
+  expect(calls).toBe(before);
+  const res=await post({mode:'layout',brief:''});
+  expect(args.slice(-2)).toEqual(['--layout','demo']);
+  expect(args).not.toContain('--engine');
+  emit({phase:'done',calls:0});
+  finish();await events(res);
+});
+
+test('resume only targets an existing checkpoint and never forwards model flags',async()=>{
+  const root=makeProjects(), folder=join(root,'demo','auto');
+  const app=await startApp({projectsDir:root,autoRunner:runner});
+  const url=app.base+'/api/projects/demo/auto';
+  const resume=()=>fetch(url,{method:'POST',body:JSON.stringify({...request,mode:'resume'})});
+  try {
+    expect((await resume()).status).toBe(409);
+    mkdirSync(folder,{recursive:true});
+    for(const file of ['usage.json','checkpoint.json'])writeFileSync(join(folder,file),'{}');
+    expect((await (await fetch(url)).json()).resumable).toBe(true);
+    const response=await resume();
+    expect(args).toEqual(['auto','--json','--resume','demo']);
+    finish(); await events(response);
+  }finally{await app.app.close();}
+});
+
+test('additional media context is only passed when explicitly selected for a new edit',async()=>{
+  const res=await post({mediaContext:true});
+  expect(args).toContain('--media-context');
+  emit({phase:'done',calls:1});
+  finish();await events(res);
+});
+
+test('Story Engine requires a new edit and explicit full transcript opt-in',async()=>{
+  expect((await post({story3:true,duration:6})).status).toBe(400);
+  expect((await post({story3:true,mode:'remake'})).status).toBe(400);
+  const res=await post({story3:true});
+  expect(args.slice(-2)).toEqual(['--story-engine','3']);
+  expect(args).not.toContain('--media-context');
+  emit({phase:'done',calls:2,voiceStats:[2,5,91.7]});
+  finish();
+  expect((await events(res)).at(-1).voiceStats).toEqual([2,5,91.7]);
+});
+
+test('only supported Codex models can be selected for dialogue',async()=>{
+  for(const body of [{model:'--input'},{model:'gpt-6.2-sol',engine:'claude'},{model:'gpt-6.2-sol',mode:'fix'}]){
+    expect((await post(body)).status).toBe(400);
+  }
+  const res=await post({model:'gpt-6.2-sol',style:'dialogue'});
+  expect(args).not.toContain('--media-context');
+  expect(args[args.indexOf('--model')+1]).toBe('gpt-6.2-sol');
+  expect(args[args.indexOf('--style')+1]).toBe('dialogue');
+  emit({phase:'done',calls:1});
+  finish();await events(res);
+});
 
 test('non-production project roots never launch the real CLI', async () => {
   const fixture = await startApp({ projectsDir: makeProjects() });
@@ -71,12 +131,12 @@ test('disconnect does not cancel or duplicate a job; status and reconnect expose
   emit({ phase: 'failed', project: 'unrelated' });
   const reconnect = await fetch(url + '?stream=1');
   emit({ phase: 'render', report: 'unexpected' });
-  emit({ phase: 'done', output: '/home/user/file.mp4', warnings: ['真峰值超過 0 dBTP', '/private/path'] });
+  emit({ phase: 'done', output: '/home/user/file.mp4', warnings: ['真峰值超過 0 dBTP', '/private/path'],story:[75,100,50,74] });
   finish();
   const replay = await events(reconnect);
   expect(replay.map(x => x.phase)).toEqual(['meter', 'render', 'done']);
   expect(JSON.stringify(replay)).not.toMatch(/private|unexpected|home|secret/);
-  expect(replay.at(-1)).toEqual({ project, phase: 'done', tokens: 234, calls: 1, missing: 0, usd: 0.15, warnings: ['真峰值超過 0 dBTP'] });
+  expect(replay.at(-1)).toEqual({ project, phase: 'done', tokens: 234, calls: 1, missing: 0, usd: 0.15, warnings: ['真峰值超過 0 dBTP'],story:[75,100,50,74] });
   expect(await status()).toEqual({ enabled: true, running: false, event: replay.at(-1) });
   expect(await events(await fetch(url + '?stream=1'))).toEqual([replay.at(-1)]);
   expect(server.app.holds.jobs()).toEqual([]);

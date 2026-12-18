@@ -51,17 +51,27 @@ async function ndjson<E>(url: string, init: RequestInit | undefined, on: (e: E) 
 }
 
 export interface AutoRequest {
-  engine: ChatEngine; brief: string; mode: 'fresh' | 'remake' | 'fix'; style: 'diary' | 'editorial' | 'film';
+  model?: 'gpt-6.3-astra' | 'gpt-6.2-sol' | 'gpt-6.1-terra';
+  engine: ChatEngine; brief: string; mode: 'fresh' | 'remake' | 'fix' | 'layout' | 'resume'; style: 'diary' | 'editorial' | 'film' | 'dialogue' | 'rotate';
   duration: number; budgetUsd: number; tokenBudget: number; retries: number;
+  mediaContext?: boolean;
+  story3?: boolean;
 }
 export interface AutoEvent {
+  story?:number[];
+  voiceStats?:number[];
   phase: string; project: string; tokens?: number; usd?: number; calls?: number; missing?: number;
   warnings?: string[]; error?: string; cancelled?: boolean; code?: string;
 }
 const autoPath = (source: string) => `/api/projects/${enc(source)}/auto`;
 /** Disconnecting a viewer leaves the server job running. Only DELETE cancels a particular job. */
+export interface UsageRow {
+  month: string; project: string; stage: 'auto'|'chat'|'plan'|'fix'|'repair';
+  tokens: number; usd: number; estimated: number; calls: number; missing: number;
+}
 export const autoApi = {
-  status: (source: string, signal?: AbortSignal) => req<{ enabled: boolean; running: boolean; event?: AutoEvent }>(autoPath(source), { signal }),
+  usage: () => req<{rows: UsageRow[]; skipped: number}>('/api/auto/usage'),
+  status: (source: string, signal?: AbortSignal) => req<{ enabled: boolean; running: boolean; resumable?:boolean; event?: AutoEvent }>(autoPath(source), { signal }),
   watch: (source: string, on: (event: AutoEvent) => void, signal: AbortSignal) => ndjson(autoPath(source) + '?stream=1', { signal }, on),
   start: (source: string, request: AutoRequest, on: (event: AutoEvent) => void, signal: AbortSignal) =>
     ndjson(autoPath(source), { ...jsonPost(request), signal }, on),
