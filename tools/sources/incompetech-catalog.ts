@@ -3,11 +3,10 @@
 // incompetech.com does not answer from here, so its pieces.json (title, genre, feel, bpm, length…) and genre.json come from the
 // Wayback Machine, and only the pieces the archive.org mirror holds are kept, with the mirror's file name, sha1 and size.
 // Writes packages/media-node/src/sources/incompetech/catalog.json.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
-import { createHttp, SOURCES_CACHE_DIR, TELLCUT_ROOT } from '@tellcut/media-node';
+import { makeScratchDir, createHttp, SOURCES_CACHE_DIR, TELLCUT_ROOT } from '@tellcut/media-node';
 
 const PIECES = 'https://web.archive.org/web/20260928121052id_/https://incompetech.com/music/royalty-free/pieces.json';
 const GENRES = 'https://web.archive.org/web/20251114204932id_/https://incompetech.com/music/royalty-free/genre.json';
@@ -18,7 +17,7 @@ interface Piece { title: string; length: string; instruments?: string; genre?: s
 interface IaFile { name: string; title?: string; length?: string; genre?: string; sha1: string; size: string }
 
 const http = createHttp({ source: 'incompetech', cacheDir: SOURCES_CACHE_DIR, limits: [{ n: 15, per: 60 }] });
-const tmp = mkdtempSync(join(tmpdir(), 'incompetech-'));
+const tmp = makeScratchDir('incompetech-');
 /** a JSON file downloaded whole; Wayback's raw (id_) copies may still be gzip bytes */
 async function fetchJson<T>(url: string, name: string): Promise<T> {
   const f = join(tmp, name);

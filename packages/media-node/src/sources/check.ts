@@ -1,15 +1,14 @@
 // The health check (spec 2026-10-22-external-sources §4.1): every source that is on and has its key is asked its cheapest question;
 // --live also searches and downloads one asset. The result goes to the health file, which is how a broken source comes back.
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
+import { makeScratchDir } from '../paths.ts';
 import { recordHealth, type HealthEntry } from './health.ts';
 import { SourceError, type ZhEn } from './http.ts';
 import { contextFor, sourceStatuses, type SourceStatus, type Sources } from './registry.ts';
 
 /** result null: not checked (off, no key, no adapter) */
 export async function checkSources(s: Sources, o: { live?: boolean; tmpDir?: string } = {}): Promise<Array<{ status: SourceStatus; result: HealthEntry | null }>> {
-  const tmp = o.tmpDir ?? mkdtempSync(join(tmpdir(), 'sources-live-'));
+  const tmp = o.tmpDir ?? makeScratchDir('sources-live-');
   try {
     return await Promise.all(sourceStatuses(s).map(async (status) => {
       const a = status.adapter;
@@ -53,7 +52,7 @@ export async function tryKey(s: Sources, id: string, key: string, tmpDir?: strin
   // the pasted key itself, not one an environment variable would put first
   const envName = s.config.sources[id]?.keyEnv, { [envName ?? '']: _, ...env } = s.env;
   const trial: Sources = { ...s, env, config: { ...s.config, keys: { ...s.config.keys, [id]: key } } };
-  const tmp = tmpDir ?? mkdtempSync(join(tmpdir(), 'source-key-'));
+  const tmp = tmpDir ?? makeScratchDir('source-key-');
   let out: KeyTrial;
   try { out = { result: 'ok', detail: (await a.check(contextFor(trial, id, tmp))).zh }; }
   catch (err) {

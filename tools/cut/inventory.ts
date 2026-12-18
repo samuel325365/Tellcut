@@ -1,9 +1,8 @@
 // What a project's material is (spec 2026-10-14 §8), with every analysis done: for `npm run inspect` and cut scripts.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseProject, type Project, type Transcript } from '@tellcut/engine';
-import { analysisDone, analysisFiles, analyzeSource, describeFaces, extrasFiles, faceKey, facesAt, ffmpeg, musicBeats, oneImage, overviewSheets, readAssetRecords, photoSheet, probeDuration, readBurned, readTranscript, sourceExtras, timecode, timecode1, type Beats, type Burned, type BurnedCaption, type BurnedText } from '@tellcut/media-node';
+import { makeScratchDir, analysisDone, analysisFiles, analyzeSource, describeFaces, extrasFiles, faceKey, facesAt, ffmpeg, musicBeats, oneImage, overviewSheets, readAssetRecords, photoSheet, probeDuration, readBurned, readTranscript, sourceExtras, timecode, timecode1, type Beats, type Burned, type BurnedCaption, type BurnedText } from '@tellcut/media-node';
 import { chapters, chronological, type Chapter } from './chapters.ts';
 import { ANALYSIS_STEPS } from '@tellcut/protocol';
 
@@ -260,7 +259,7 @@ export async function formatSourceRange(inv: Inventory, sid: string, range: [num
   const path = resolve(inv.dir, inv.project.sources[sid].path), proxy = analysisFiles(inv.dir, path).proxy, src = existsSync(proxy) ? proxy : path;
   const dir = join(inv.dir, 'cache', 'sheets'), out = join(dir, `range-${sid}-${Math.round(a)}-${Math.round(b)}.jpg`);
   mkdirSync(dir, { recursive: true });
-  const tmp = mkdtempSync(join(tmpdir(), 'range-'));
+  const tmp = makeScratchDir('range-');
   try {
     const cells: Array<{ img: string; label: string }> = [];
     for (const [i, t] of times.entries()) {

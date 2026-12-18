@@ -1,7 +1,7 @@
 // Faces in a source over time (toolkit phase 5): sampled 5 times a second where they are asked for, from the proxy, by the
 // faces provider (MediaPipe), kept in the source's analysis folder (faces.json) so a time is never looked at twice.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { makeScratchDir } from './paths.ts';
 import { join } from 'node:path';
 import { analysisFiles } from './analysis.ts';
 import { ffmpeg, inFile, oneImage, patternDir } from './ffmpeg.ts';
@@ -44,7 +44,7 @@ export async function facesAt(projectDir: string, srcPath: string, times: number
   const keys = [...new Set(times.map(faceKey))], missing = keys.filter((k) => !(k in cache.frames));
   if (missing.length) {
     const proxy = analysisFiles(projectDir, srcPath).proxy, from = existsSync(proxy) ? proxy : srcPath;
-    const tmp = mkdtempSync(join(tmpdir(), 'faces-'));
+    const tmp = makeScratchDir('faces-');
     try {
       // one ffmpeg run per stretch of consecutive grid times, five frames a second (a run per frame took most of the time);
       // a time with no frame (the grid rounds past the source's last frame) has no face; it does not sink the others

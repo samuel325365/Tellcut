@@ -3,11 +3,10 @@
 // batch, never one per image. Its output is the same JSON line per image as Windows' tools/ps/ocr.ps1.
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { TELLCUT_ROOT } from '../paths.ts';
+import { makeScratchDir, TELLCUT_ROOT } from '../paths.ts';
 import { ocrTimeout, parseOcrLines, withTimeout } from './ocr-windows.ts';
 import type { OcrProvider, ProviderStatus } from './types.ts';
 
@@ -76,7 +75,7 @@ export function macosOcr(options: { lang?: string; /** a test's shorter clock */
     },
     async read(images, o = {}) {
       if (!images.length) return [];
-      const dir = mkdtempSync(join(tmpdir(), 'ocr-')), list = join(dir, 'list.txt');
+      const dir = makeScratchDir('ocr-'), list = join(dir, 'list.txt');
       try {
         writeFileSync(list, images.join('\n'), 'utf8');
         return parseOcrLines(await timed(images.length, ['--list', list, '--lang', langs.join(',')], o.signal));

@@ -1,10 +1,9 @@
 // Single-turn planning for auto. Run in an empty directory with no project or editing tools.
 // Only the provided instructions, JSON schema and optional contact sheets enter the request.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, extname, join, resolve } from 'node:path';
-import { claudeCmd, claudeEnv, codexCmd, killTree } from '@tellcut/media-node';
+import { makeScratchDir, claudeCmd, claudeEnv, codexCmd, killTree } from '@tellcut/media-node';
 import { CODEX_CHAT_MODEL, type ChatEngine, type Usage } from '@tellcut/protocol';
 import { codexProgram, CodexParser } from '../../apps/server/src/chat/codex.ts';
 import { PRICES } from '../tokens.ts';
@@ -162,7 +161,7 @@ export async function runModel(o: ModelOptions): Promise<ModelResult> {
   if (o.signal?.aborted) return failed('已取消');
   const cmd = o.engine === 'codex' ? codexProgram(codexCmd()) : claudeProgram();
   if (!cmd) return failed('找不到 ' + o.engine + '，請先安裝並登入。');
-  const dir = mkdtempSync(join(tmpdir(), 'tellcut-auto-'));
+  const dir = makeScratchDir('tellcut-auto-');
   try {
     const { args, stdin } = request(o, dir);
     const env = claudeEnv();

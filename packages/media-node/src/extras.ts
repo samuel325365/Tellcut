@@ -1,7 +1,7 @@
 // Analysis beyond the editor's basics (spec 2026-10-14 §7): contact sheets and speech transcripts per video,
 // beats per music file. Each step is optional: a failure here never stops proxies, thumbnails or editing.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { makeScratchDir } from './paths.ts';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { splitAtPauses, type Transcript } from '@tellcut/engine';
@@ -80,7 +80,7 @@ export const photoSheet = (out: string, cells: Array<{ img: string | null; label
 
 const PER_PAGE = 24;
 async function makeSheets(srcPath: string, label: string, cuts: number[], duration: number, page: (n: number) => string, signal?: AbortSignal): Promise<number> {
-  const tmp = mkdtempSync(join(tmpdir(), 'sheet-')), cells: Array<{ img: string | null; label: string }> = [];
+  const tmp = makeScratchDir('sheet-'), cells: Array<{ img: string | null; label: string }> = [];
   try {
     for (const [i, t] of sheetTimes(cuts, duration).entries()) {
       const img = join(tmp, `${i}.jpg`);
@@ -251,7 +251,7 @@ export async function overviewSheets(projectDir: string, videos: Array<{ id: str
     cuts.push(JSON.parse(readFileSync(a.cuts, 'utf8')));
     proxies.push(existsSync(a.proxy) ? a.proxy : v.path);   // 160 px cells: the 540 px proxy is plenty, the source is slow to seek
   }
-  const tmp = mkdtempSync(join(tmpdir(), 'overview-'));
+  const tmp = makeScratchDir('overview-');
   try {
     await background.run(async () => {
       const rows: Array<{ label: string; cells: Array<{ img: string | null; label: string }> }> = [];

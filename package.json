@@ -42,6 +42,7 @@
     "providers": "tsx tools/providers.ts",
     "sources": "tsx tools/sources.ts",
     "setup": "node tools/setup-boot.mjs",
+    "maintain": "tsx tools/maintain.ts",
     "doctor": "tsx tools/doctor.ts",
     "voice": "tsx tools/voice.ts",
     "score": "tsx tools/score.ts",

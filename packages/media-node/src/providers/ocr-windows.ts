@@ -1,10 +1,9 @@
 // Text in images with Windows' built-in OCR (toolkit phase 5): nothing to install beyond the Chinese (Taiwan) OCR language.
 // One PowerShell run per batch (tools/ps/ocr.ps1), never one per image: starting PowerShell is the slow part.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { TELLCUT_ROOT } from '../paths.ts';
+import { makeScratchDir, TELLCUT_ROOT } from '../paths.ts';
 import type { OcrProvider, OcrResult, ProviderStatus } from './types.ts';
 
 const SCRIPT = join(TELLCUT_ROOT, 'tools', 'ps', 'ocr.ps1');
@@ -64,7 +63,7 @@ export function windowsOcr(options: { lang?: string; /** a test's shorter clock 
     },
     async read(images, o = {}) {
       if (!images.length) return [];
-      const dir = mkdtempSync(join(tmpdir(), 'ocr-')), list = join(dir, 'list.txt');
+      const dir = makeScratchDir('ocr-'), list = join(dir, 'list.txt');
       try {
         writeFileSync(list, images.join('\n'), 'utf8');
         return parseOcrLines(await withTimeout(timeout(images.length), o.signal, (s) => run(['-File', SCRIPT, '-List', list, '-Lang', lang], s)));

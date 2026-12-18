@@ -5,8 +5,8 @@
 // beside the shared picture it was made against (darwin/shared.json keeps that one's hash): once Windows updates the shared
 // picture, the Mac's old copy is ignored until a Mac update makes it again.
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { makeScratchDir } from './paths.ts';
 import { extname, join } from 'node:path';
 import { parseProject, type PreviewClip, type Project, type Registry, type ThemeInput } from '@tellcut/engine';
 import { ffmpeg, inFile, oneImage } from './ffmpeg.ts';
@@ -135,7 +135,7 @@ export async function runGolden(cases: GoldenCase[], o: { registry: Registry; go
   let besideChanged = false;
   mkdirSync(o.work, { recursive: true });
   mkdirSync(o.goldenDir, { recursive: true });
-  const tmp = mkdtempSync(join(tmpdir(), 'golden-'));
+  const tmp = makeScratchDir('golden-');
   // One Chrome for the whole run, and a few cases drawn side by side (each picture is a fixed moment, so the order does not
   // matter): starting Chrome for every case and drawing one at a time made 663 pictures take 17 minutes. Each worker has a
   // work folder of its own, as cases copy their pictures in under the same names.

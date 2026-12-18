@@ -1,11 +1,10 @@
 // Drives the player for `npm run check` (toolkit phase 1 Task 5): measures text at sample times, renders the mix,
 // and optionally makes one contact sheet of the film (cache/check/sheet.jpg).
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveTimes, type Project, type Registry, type Transcript } from '@tellcut/engine';
-import { ffmpeg, inFile, ocrProvider, oneImage, photoSheet, pyJson, timecode1, withProjectPage, type OcrLine, type OcrProvider, type PageSession } from '@tellcut/media-node';
+import { makeScratchDir, ffmpeg, inFile, ocrProvider, oneImage, photoSheet, pyJson, timecode1, withProjectPage, type OcrLine, type OcrProvider, type PageSession } from '@tellcut/media-node';
 import { isCaption, type Finding } from './rules.ts';
 import { burnedChecks } from './burned.ts';
 import { leakFindings, leakProbes, leakUnchecked, type LeakProbe } from './leak.ts';
@@ -56,7 +55,7 @@ export async function renderedChecks(o: { dir: string; project: Project; registr
     // an old sheet left from an earlier --sheet run reads as this film (a review mistook one for the current cut): gone
     const drawn = drawnText(samples);
     if (!o.sheet) { rmSync(join(o.dir, 'cache', 'check', 'sheet.jpg'), { force: true }); return { findings, drawn }; }
-    const tmp = mkdtempSync(join(tmpdir(), 'check-sheet-')), cells: Array<{ img: string; label: string }> = [];
+    const tmp = makeScratchDir('check-sheet-'), cells: Array<{ img: string; label: string }> = [];
     try {
       for (const [i, t] of sheetTimes(p, times, params).entries()) {
         await s.frame(Math.round(t * s.fps));
@@ -101,7 +100,7 @@ async function ocrLines(s: PageSession, at: Array<{ t: number; edge?: true }>, d
   const cacheFile = join(dir, 'cache', 'check', 'ocr-lines-v2.json');
   let cache: Record<string, OcrLine[]> = {};
   try { cache = JSON.parse(readFileSync(cacheFile, 'utf8')); } catch { /* none yet */ }
-  const tmp = mkdtempSync(join(tmpdir(), 'check-stray-')), keys = new Map<number, string[]>(), todo: Array<{ img: string; key: string }> = [];
+  const tmp = makeScratchDir('check-stray-'), keys = new Map<number, string[]>(), todo: Array<{ img: string; key: string }> = [];
   try {
     for (const { t, edge } of at) {
       await s.frame(Math.round(t * s.fps));
@@ -155,7 +154,7 @@ async function leakCheck(s: PageSession, probes: LeakProbe[], dir: string, given
   const cacheFile = join(dir, 'cache', 'check', 'ocr-v2.json');
   let cache: Record<string, string> = {};
   try { cache = JSON.parse(readFileSync(cacheFile, 'utf8')); } catch { /* none yet */ }
-  const tmp = mkdtempSync(join(tmpdir(), 'check-ocr-')), byT = new Map<number, string>(), todo: Array<{ t: number; img: string; key: string }> = [];
+  const tmp = makeScratchDir('check-ocr-'), byT = new Map<number, string>(), todo: Array<{ t: number; img: string; key: string }> = [];
   try {
     for (const t of at) {
       await s.frame(Math.round(t * s.fps));
@@ -184,7 +183,7 @@ export const SAME_DB = 50;
 /** Byte-equal, or at least SAME_DB apart (ffmpeg's psnr over the two PNGs). */
 export async function samePicture(x: Buffer, y: Buffer): Promise<boolean> {
   if (x.equals(y)) return true;
-  const tmp = mkdtempSync(join(tmpdir(), 'check-same-'));
+  const tmp = makeScratchDir('check-same-');
   try {
     writeFileSync(join(tmp, 'x.png'), x); writeFileSync(join(tmp, 'y.png'), y);
     const { stderr } = await ffmpeg(['-i', join(tmp, 'x.png'), '-i', join(tmp, 'y.png'), '-lavfi', 'psnr', '-f', 'null', '-'], { level: 'info' });

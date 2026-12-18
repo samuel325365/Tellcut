@@ -3,12 +3,11 @@
 // its blocks and music style saved into My blocks along the way) or from the custom form, then edited, renamed, given a poster or
 // deleted; only my-* ones. One from the form (or from nothing: the home page's "New preset") is saved through the same dialog, its
 // points first filled from the options chosen. Reading and parsing them is media-node's (presets.ts, preset-write.ts), shared with `check`.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Plugin, Project } from '@tellcut/engine';
 import { parseProject } from '@tellcut/engine';
-import { blockDir, brokenUserPresets, cleanFields, findPreset, grabFrame, libraryRoot, listLibrary, loadPresets, loadStyles, posterFromImage, PresetDraftZ, presetInfo, projectRegistry, renderStills,
+import { makeScratchDir, blockDir, brokenUserPresets, cleanFields, findPreset, grabFrame, libraryRoot, listLibrary, loadPresets, loadStyles, posterFromImage, PresetDraftZ, presetInfo, projectRegistry, renderStills,
   projectLinks, saveBlock, saveStyle, THUMB_FILE, writeUserPreset, deleteUserPreset, type Preset, type PresetDirs, type PresetLibrary, type PresetPoint } from '@tellcut/media-node';
 import type { Lang } from '@tellcut/protocol';
 import { HttpError, readJson, sendJson, type Router } from './http.ts';
@@ -25,7 +24,7 @@ export interface PresetRouteOptions { projectsDir: string; store: ProjectStore; 
 
 export function projectPoster(plugins: Plugin[]): PresetPoster {
   return async ({ dir, project, at }, out) => {
-    const tmp = mkdtempSync(join(tmpdir(), 'preset-poster-'));
+    const tmp = makeScratchDir('preset-poster-');
     try {
       let still: string;
       if (at !== undefined) {
@@ -159,7 +158,7 @@ export function presetRoutes(r: Router, dirs: PresetDirs, o?: PresetRouteOptions
     const p = mine(id), chunks: Buffer[] = [];
     let n = 0;
     for await (const c of req) { n += (c as Buffer).length; if (n > POSTER_MAX) throw new HttpError(413, 'The picture is too large'); chunks.push(c as Buffer); }
-    const tmp = mkdtempSync(join(tmpdir(), 'preset-upload-')), src = join(tmp, 'upload');
+    const tmp = makeScratchDir('preset-upload-'), src = join(tmp, 'upload');
     try {
       writeFileSync(src, Buffer.concat(chunks));
       await posterFromImage(src, join(dirs.user, p.id, 'poster.jpg')).catch(() => { throw new HttpError(400, 'Not a picture', { code: 'preset.badPoster' }); });

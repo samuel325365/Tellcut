@@ -5,8 +5,8 @@
 // The crops come from the proxy (540 px high, a keyframe every 12 frames): a seek in the source decodes from its keyframe before,
 // seconds away in stock footage, and a 4K clip's ten crops took 40 s; the proxy enlarged three times read as many pieces of a 16-minute
 // vlog as the 720p source enlarged twice (23 against 25), in two thirds of the time.
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, rmSync } from 'node:fs';
+import { makeScratchDir } from './paths.ts';
 import { join } from 'node:path';
 import { abortError, ffmpeg, oneImage, probeSize } from './ffmpeg.ts';
 import { ocrProvider } from './providers/index.ts';
@@ -55,7 +55,7 @@ export async function readBurnedText(video: string, b: Burned, o: { ocr?: OcrPro
   let provider: OcrProvider;
   try { provider = o.ocr ?? ocrProvider(); } catch (e) { return settleText(b, null, why(e)); }
   const height = await probeSize(video).then((s) => s.height, () => 1080), k = height <= 600 ? 3 : height <= 1080 ? 2 : 1;
-  const tmp = mkdtempSync(join(tmpdir(), 'burned-read-')), words: string[] = text.map(() => '');
+  const tmp = makeScratchDir('burned-read-'), words: string[] = text.map(() => '');
   try {
     for (const pass of [0, 1]) {
       const todo = text.map((t, i) => ({ t, i })).filter(({ i }) => !readableWords(words[i]));

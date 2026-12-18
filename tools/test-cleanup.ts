@@ -1,18 +1,16 @@
-// The tests make their scratch folders with mkdtemp in the system temp folder and never remove them (2.7 GB had piled up by
-// 2026-10-18). Vitest runs this as a global setup: it points TEMP/TMP/TMPDIR at a folder of this run's own (the workers and
-// every program the tests start inherit it, and os.tmpdir() reads it), and removes that folder after the run. Removing "test
-// folders changed since the run started" (until 2026-10-26) also took those of another vitest running at the same time.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+// Each Vitest run owns one folder under .cache/tests. Workers and child processes inherit
+// TEMP/TMP/TMPDIR. Teardown removes this run alone, leaving concurrent runs intact.
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 // the file alone, not the package: a global setup loads before every run, and the package's index pulls in all of media-node
 import { isAlive } from '../packages/media-node/src/proc.ts';
+import { TEST_TEMP_ROOT } from '../packages/media-node/src/paths.ts';
 
 export const RUN_DIR = /^tellcut-test-[A-Za-z0-9]{6}$/;
 const VARS = ['TEMP', 'TMP', 'TMPDIR'] as const;
 
 /** Removes the run folders in `root` whose run is gone (its `pid` no longer lives; one without a pid after a day); returns how many. */
-export function sweepStale(root = tmpdir()): number {
+export function sweepStale(root: string): number {
   let n = 0;
   for (const e of readdirSync(root, { withFileTypes: true })) {
     if (!e.isDirectory() || !RUN_DIR.test(e.name)) continue;
@@ -33,9 +31,10 @@ const shared = globalThis as { [KEY]?: Run };
 
 /** Points the temp folder at a new run folder in `root` (once per process: a workspace runs the setup once per project);
  *  the returned function puts it back and removes the folder after the last one. */
-export function startRun(root = tmpdir()): () => void {
+export function startRun(root = TEST_TEMP_ROOT): () => void {
   let run = shared[KEY];
   if (!run) {
+    mkdirSync(root, { recursive: true });
     sweepStale(root);
     const dir = mkdtempSync(join(root, 'tellcut-test-'));
     writeFileSync(join(dir, 'pid'), String(process.pid));

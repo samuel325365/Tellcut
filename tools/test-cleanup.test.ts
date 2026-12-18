@@ -2,12 +2,22 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { RUN_DIR, startRun, sweepStale } from './test-cleanup.ts';
+import { makeScratchDir, TELLCUT_ROOT } from '../packages/media-node/src/paths.ts';
 
 const VARS = ['TEMP', 'TMP', 'TMPDIR'] as const;
 
 test('this very test runs in a run-private temp folder: the workers inherit what the global setup set', () => {
+  expect(dirname(tmpdir())).toBe(join(TELLCUT_ROOT, '.cache', 'tests'));
   expect(basename(tmpdir())).toMatch(RUN_DIR);
   for (const k of ['TEMP', 'TMP'] as const) expect(process.env[k]).toBe(tmpdir());
+});
+
+test('media scratch directories are unique and stay in the current run', () => {
+  const a = makeScratchDir('sheet-'), b = makeScratchDir('sheet-');
+  expect(dirname(a)).toBe(tmpdir());
+  expect(existsSync(a) && existsSync(b)).toBe(true);
+  expect(a).not.toBe(b);
+  expect(() => makeScratchDir('../other-')).toThrow();
 });
 
 test('a run gets a temp folder of its own and removes only that one: another run’s folder and other programs’ stay', () => {
