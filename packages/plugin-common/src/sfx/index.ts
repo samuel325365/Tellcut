@@ -11,6 +11,7 @@ import { shutterSfx, typingSfx, pageSfx, slideSfx, flipSfx, printSfx, clunkSfx, 
 import { clinkSfx, dripSfx, sizzleSfx, pourSfx, crySfx, thunderSfx } from './life.ts';
 import { soften } from './soft.ts';
 import { remembered } from './synth.ts';
+import { foleySfx } from './foley.ts';
 
 export { renderBeep, renderTick, renderError, renderDeflate, renderAlarm, renderDingDong, renderCamBeep, renderBuzz, renderHush, renderRingBell } from './alert.ts';
 export { renderAir, renderWhoosh, renderRiser, renderScratch, renderPowerUp, renderFastForward, renderRattle, renderFootstep, renderFlap, renderWhirr, renderSend, renderRewind } from './move.ts';
@@ -30,4 +31,5 @@ export const commonSfx: SfxType[] = [
   scribbleSfx, tapeSfx, clinkSfx, dripSfx, sizzleSfx, pourSfx, crySfx, thunderSfx,
   // ---- the phone and the camcorder (2026-10-23)
   buzzSfx, sendSfx, recvSfx, hushSfx, rewindSfx,
+  ...foleySfx,
 ].map((s) => remembered(s, soften));

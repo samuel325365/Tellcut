@@ -43,7 +43,8 @@ test('shapes: the riser grows, the impact dies away, the whoosh peaks in the mid
 
 test('the sound effects: ids, lengths from their params, and a buffer played at the asked time', () => {
   expect(commonSfx.map((s) => s.type)).toEqual(['beep', 'whoosh', 'impact', 'shing', 'air', 'riser', 'pop', 'thud', 'tick', 'ding', 'error', 'shutter', 'typing', 'cash', 'deflate', 'scratch', 'powerup', 'alarm', 'explode', 'ffwd', 'page', 'slide', 'flip', 'xylo', 'print', 'clunk', 'tear', 'rattle', 'dingdong', 'ringbell',
-    'chime', 'coin', 'fanfare', 'knock', 'boing', 'footstep', 'flap', 'whirr', 'scribble', 'tape', 'clink', 'drip', 'sizzle', 'pour', 'cry', 'thunder', 'buzz', 'send', 'recv', 'hush', 'rewind'].map((n) => `common.${n}`));
+    'chime', 'coin', 'fanfare', 'knock', 'boing', 'footstep', 'flap', 'whirr', 'scribble', 'tape', 'clink', 'drip', 'sizzle', 'pour', 'cry', 'thunder', 'buzz', 'send', 'recv', 'hush', 'rewind',
+    'feltKey','corkTap','albumSlip','silkPass','roomFall','brushLift','woodLatch','inkStroke'].map((n) => `common.${n}`));
   for (const s of commonSfx) expect(s.doc, s.type).toBeTruthy();
   const by = (n: string) => commonSfx.find((s) => s.type === `common.${n}`)!;
   expect(by('beep').duration({ dur: 0.7, freq: 1000 })).toBe(0.7);
