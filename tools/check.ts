@@ -2,7 +2,7 @@
 //   npm run check -- <id> [--quick] [--sheet]
 // The model layer reads only project.json and the cached analysis (--quick stops there); the page layer opens the player to
 // measure where text lands and to render the mix; --sheet adds one contact sheet of the film. Exit code 1 on an error.
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseProject, resolveTimes, type Transcript } from '@tellcut/engine';
 import { analysisFiles, extrasFiles, findPreset, loadProjectFx, playerBuildStale, projectRegistry, readBurned, rebuildPlayer, readTranscript, TELLCUT_ROOT, type Burned } from '@tellcut/media-node';
@@ -19,7 +19,7 @@ import { parseArgsOrExit } from './args.ts';
 /** the project's own music styles (projects/<id>/score/*.js) follow the same rules as its effects */
 const projectStyleFiles = (d: string) => (existsSync(join(d, 'score')) ? readdirSync(join(d, 'score')).filter((f) => f.endsWith('.js')).map((f) => `score/${f}`) : []);
 const USAGE = '用法：npm run check -- <專案名> [--quick] [--sheet]';
-const args = parseArgsOrExit(process.argv.slice(2), { '--quick': 'switch', '--sheet': 'switch' }, USAGE, { maxWords: 1 });
+const args = parseArgsOrExit(process.argv.slice(2), { '--quick': 'switch', '--sheet': 'switch', '--edge-report': 'switch' }, USAGE, { maxWords: 1 });
 const id = args.words[0], dir = projectArgOrExit(id, USAGE);
 const p = parseProject(JSON.parse(readFileSync(join(dir, 'project.json'), 'utf8')));
 const transcripts: Record<string, Transcript | null> = {}, burned: Record<string, Burned | null> = {}, shots: Record<string, number[] | null> = {};
@@ -74,6 +74,10 @@ if (skip === null) {
   findings.push(...r.findings);
   sheet = r.sheet;
   if (drawn) { const old = new Set(modelFindings); findings = [...findings.filter((f) => !old.has(f)), ...model(drawn)]; }
+}
+if(args.has('--edge-report') && existsSync(join(dir,'auto'))){
+  const clips=findings.filter(f=>f.level==='warn'&&f.msg.startsWith('原片自己的字壓在畫面框邊')).flatMap(f=>f.ids??[]);
+  writeFileSync(join(dir,'auto','edge-report.json'),JSON.stringify([...new Set(clips)]));
 }
 console.log(formatReport(findings));
 if (sheet) console.log(`\n成品縮圖：${sheet}`);

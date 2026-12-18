@@ -33,6 +33,16 @@ test('intentional pauses and photo holds are warnings, not automatic rejection',
   expect(result.warnings.join()).toContain('靜止畫面');
 });
 
+test('dialogue motion checks the video window separately from moving graphics', async () => {
+  const { file, sheet } = await fixture(motion + ',drawbox=x=0:y=40:w=90:h=80:color=red:t=fill');
+  const motionFrame = [0,.3,1,.4];
+  const result = await verifyOutput(file, { ...spec, motionFrame }, sheet);
+  expect(result).toMatchObject({ errors: [], frames: 30, freezes: 1, black: 0, motionFrame });
+  const full = await verifyOutput(file, { ...spec, motionFrame: [0,0,2,2] }, sheet);
+  expect(full).toMatchObject({ errors: [], frames: 30, freezes: 0 });
+  expect(full.motionFrame).toBeUndefined();
+});
+
 test('fully black or inaudible exports fail even with two playable streams', async () => {
   const { file, sheet } = await fixture('color=c=black:s=90x160:r=15:d=2', 'anullsrc=r=48000:cl=stereo:d=2');
   const result = await verifyOutput(file, spec, sheet);

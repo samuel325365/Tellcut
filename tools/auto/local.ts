@@ -38,6 +38,7 @@ export async function runTool(dir:string,name:'cut'|'check'|'render',args:string
   if(code!==0) {
     const summary=(errors.length?errors.slice(0,4):lines.slice(-7)).join(' ').slice(0,600);
     const message=name+' 失敗，詳見 auto/'+name+'.log。'+summary;
+    if(name==='check' && errors.some(t=>/文字超出安全區（(?:上方|下方)）/.test(t)))throw new LocalFailure(message);
     if(name==='check' && errors.length && errors.every(t=>/讀|文字|太長|標題|字幕/.test(t))) throw Error(message);
     throw new LocalFailure(message);
   }

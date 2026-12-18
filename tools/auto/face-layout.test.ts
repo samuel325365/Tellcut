@@ -4,7 +4,8 @@ import { parseProject } from '@tellcut/engine';
 import { labelRisk, protectFaces } from './face-layout.ts';
 
 const detect = vi.hoisted(() => vi.fn());
-vi.mock('@tellcut/media-node', () => ({
+vi.mock('@tellcut/media-node', async () => ({
+  makeScratchDir: (await import('../../packages/media-node/src/paths.ts')).makeScratchDir,
   facesProvider: () => ({ online: false, check: async () => ({ ok: true }), detect }),
   ffmpeg: async (args: string[]) => writeFileSync(args.at(-1)!, 'fixture'),
   inFile: (path: string) => ['-i', path],
