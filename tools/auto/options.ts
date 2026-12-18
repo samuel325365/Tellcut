@@ -18,6 +18,9 @@ const help=[
   '  --style editorial|diary|film|dialogue|rotate  --duration 96  --aspect 9:16  --memory <專案>',
   '  --engine codex|claude  --model gpt-6.3-astra  --repair-model gpt-6.1-terra',
   '  --budget-usd 1.5  --token-budget 100000  --retries 1  --output <新檔.mp4>',
+  '  --polish-draft 配合 --story-script 離線複查字幕、裁切與續看問題。',
+  '  --story-candidates <auto/story-candidates.json> 沿用同原片和需求的候選，重新編排及修剪，會呼叫模型。',
+  '  --story-engine 3 單支人聲影片。傳送完整逐字稿與取樣畫面。--story-script <auto/story-script.json> 可離線重剪。',
   '  --media-context 新剪時傳送局部逐字稿，對談模式額外傳送取樣畫面。',
   '  --soundtrack <音訊檔> 新剪使用長度足夠的本機配樂，未指定時優先選個人庫同類型錄音。',
   '  --sound-cues <JSON> 僅用於沿用或重評畫面分鏡，依鏡號選取原音並自動壓低配樂。',
@@ -26,6 +29,7 @@ const help=[
 ].join('\n');
 
 export interface Options {
+  polishDraft?:boolean; story3?:boolean; storyScript?:string; storyCandidates?:string;
   reusePitch?:boolean;
   soundtrack?:string;
   soundCues?:string;
@@ -42,6 +46,7 @@ function sourcePath(input:string) {
 }
 export function options(argv:string[]):Options {
   const a=parseArgs(argv,{
+    '--polish-draft':'switch','--story-engine':'value','--story-script':'value','--story-candidates':'value','--reuse-pitch':'switch',
     '--soundtrack':'value',
     '--sound-cues':'value',
     '--input':'list','--source-project':'value','--reuse-plan':'switch','--rescore':'switch','--media-context':'switch','--id':'value','--remake':'value','--fix':'value','--layout':'value','--shift-last':'value','--resume':'value','--memory':'value','--style':'value','--library':'value',
@@ -91,6 +96,14 @@ export function options(argv:string[]):Options {
   const draft=a.has('--draft-only');
   if(draft&&(output||a.has('--auto-render')||resume)) throw new Usage('--draft-only 不會輸出成片');
   if(resume && argv.some(t=>/^--/.test(t)&&!/^--(resume|output|json)(=|$)/.test(t))) throw new Usage('續跑只接受 --output 或 --json');
-  return {reusePitch,soundCues:soundCues?sourcePath(soundCues):undefined,soundtrack:soundtrack?sourcePath(soundtrack):undefined,mediaContext,reusePlan,rescore,fix:!!fix,layout:!!layout,shiftLast,id,remake,resume,sourceProject,inputs:inputs.map(sourcePath),brief,aspect,duration,style,memory:a.get('--memory'),personal:lib==='personal',
+  const version=a.get('--story-engine')??'2',story3=version==='3',script=a.get('--story-script');
+  const polishDraft=a.has('--polish-draft');
+  if(polishDraft&&!script)throw new Usage('--polish-draft 需要 --story-script 的原稿');
+  const candidates=a.get('--story-candidates');
+  if(candidates&&(!story3||script))throw new Usage('--story-candidates 限 3.0 新剪，不能和 --story-script 併用');
+  if(!['2','3'].includes(version)||script&&!story3)throw new Usage('請用 --story-engine 2 或 3，--story-script 僅供版本 3 使用');
+  if(story3&&(remake||reusePitch||rescore||reusePlan||resume||soundCues||(duration??96)<15))
+    throw new Usage('Story Engine 3.0 需要單支原片新剪，片長至少 15 秒');
+  return {story3,polishDraft,storyCandidates:candidates?sourcePath(candidates):undefined,storyScript:script?sourcePath(script):undefined,reusePitch,soundCues:soundCues?sourcePath(soundCues):undefined,soundtrack:soundtrack?sourcePath(soundtrack):undefined,mediaContext,reusePlan,rescore,fix:!!fix,layout:!!layout,shiftLast,id,remake,resume,sourceProject,inputs:inputs.map(sourcePath),brief,aspect,duration,style,memory:a.get('--memory'),personal:lib==='personal',
     output,draft,stream:a.has('--json'),limits:{engine,model,repairModel,tokenBudget,budgetUsd,retries}};
 }

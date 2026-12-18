@@ -84,6 +84,11 @@ async function assemble(o:Options,dir:string,event:EventFn,signal:AbortSignal) {
     name:o.id,size:prev?[prev.meta.width,prev.meta.height]:[1080,1920],fps:prev?.meta.fps??30});
   if(skipped.length) json(join(root,'skipped.json'),skipped);
   event('ingest',{sources:Object.keys((prev??project).sources).length,skipped:skipped.length,hasMemory:!!mem});
+  if(o.story3){
+    const {assembleStory}=await import('./story3/index.ts');
+    const look=!style||style==='rotate'?(useDialogue(style,brief,project)?'dialogue':'film'):style;
+    return assembleStory(o,{dir,project,duration,brief,style:look,limits:o.limits,event,signal});
+  }
   const inherited=src && prev?await inheritMedia(src,dir,prev,o.personal):undefined;
   if(inherited) event('reuse',{blocks:inherited.loaded,source:o.remake});
   const speaking=replayTalk||(!inherited && useDialogue(style,brief,project));
